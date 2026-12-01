@@ -1,9 +1,32 @@
 # Daily deals email: QA and UX audit
 
-Date: 2026-11-30 (re-check of the 2026-11-15 audit, last re-checked
-2026-11-16). Scope: the combined daily email ("דוח יומי") built by
+Date: 2026-12-01 (re-check of the 2026-11-15 audit, last re-checked
+2026-11-30). Scope: the combined daily email ("דוח יומי") built by
 `build_daily_payload` in `price-watcher/src/price_watcher/email_sender.py`, on
 `main` @ `a158dfd`, plus a preview of open PR #66 (vanilla) @ `93c768f`.
+
+## Re-check 2026-12-01
+
+**Verdict: nothing has changed since 2026-11-30, so that audit stands as
+written. All 38 tickets are open: 30 in section 4 and 8 in section 7.**
+
+- `main` is still at `a158dfd` (#64, 2026-11-14). #65 is still open at
+  `6ad918c` and #66 at `93c768f`. No issue or pull request was updated after
+  2026-11-22.
+- The fixture was rendered again on `main` and gives the same figures: 111,702
+  bytes of HTML, subject 156 characters, 891 plain-text lines, 23 rows with a
+  raw condition tag, 18 of 29 lead rows conditional.
+- Not repeated today, because the code is identical: the Chromium width and
+  height measurements, the #66 render and the test suite. The 2026-11-30
+  figures for those are carried over.
+- A live run was tried (`price-watcher digest --dry-run`) and gave no data:
+  this environment's network policy blocks every source site. The audit
+  remains based on invented fixture data, with the limits listed below.
+- With every source failing, the subject was
+  `דוח יומי: סריקה נכשלה: קריאטין, סימס 4, בשר, חופשות`. The site-promotions
+  section, which also found nothing, is not named in it. This is the
+  empty-state inconsistency already covered by Q32 and BUG-15.
+- Per the constraint, nothing here touches the sending schedule or frequency.
 
 ## Re-check 2026-11-30
 
