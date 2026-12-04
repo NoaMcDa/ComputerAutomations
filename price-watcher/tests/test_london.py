@@ -52,3 +52,13 @@ def test_payload_marks_cheapest_and_unread():
 
 def test_payload_none_when_nothing():
     assert L.build_payload([L.TripResult(date(2027, 5, 1), date(2027, 5, 5))], [], []) is None
+
+
+def test_payload_cheer_on_top():
+    fl = L.parse_rows(ROWS)
+    ok = L.TripResult(date(2027, 5, 1), date(2027, 5, 5), flights=fl)
+    line = L.CHEERS[0]
+    p = L.build_payload([ok], [], [], cheer=line)
+    assert p.text_body.startswith(line)
+    assert p.html_body.index(line) < p.html_body.index("טיסות ללונדון")
+    assert line not in L.build_payload([ok], [], []).html_body

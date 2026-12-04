@@ -236,6 +236,31 @@ def site_deals(pairs: list[tuple[date, date]]):
 
 # ---- Email ----
 
+# Opening lines for --cheer: one is picked at random each run (the owner's request).
+CHEERS = [
+    "💪🔥 אל תוותר לעצמך היום! כל צעד קטן מקרב אותך ללונדון ולגרסה הכי טובה שלך 🇬🇧✨🚀",
+    "🌟💥 אתה חזק יותר ממה שאתה חושב! תמשיך לדחוף, אתה בדרך הנכונה 🏆💪😎",
+    "🚀✨ היום זה יום מעולה להתקדם! אל תעצור עכשיו, בהצלחה ענקית 🍀🔥🙌",
+    "🔥🏃‍♂️ מי שלא מוותר לעצמו, מגיע רחוק! ואתה הולך להגיע עד לונדון ✈️🇬🇧💯",
+    "💯😎 אתה בנוי לזה! תאמין בעצמך ותמשיך קדימה, בהצלחה 🍀💪🌈",
+    "🏆⚡ הצלחות גדולות נבנות מימים קטנים כמו היום. תן בראש! 💥🔥👊",
+    "🌈💪 גם כשקשה, אתה ממשיך. וזה בדיוק מה שעושה אותך אלוף 🥇✨🙌",
+    "✈️🇬🇧 לונדון מחכה לך! עד אז: לא מוותרים, לא עוצרים, רק קדימה 🚀💪🔥",
+    "🙌🔥 אתה עושה עבודה מדהימה, אל תשכח את זה לרגע! בהצלחה היום 🍀😊💯",
+    "💥🦁 תהיה אריה היום! חזק, אמיץ, ולא מוותר לעצמך בשום מצב 💪🔥🏆",
+    "⭐🎯 יש לך מטרה, ויש לך את הכוח להגיע אליה. בהצלחה ענקית 🍀🚀💪",
+    "🔥😤 עוד יום, עוד הזדמנות להוכיח לעצמך כמה אתה שווה! קדימה 💪✨🏆",
+    "🍀🌟 שיהיה לך יום מלא כוח, אנרגיה וחיוכים. אתה תצליח, אין ספק 😁💪🎉",
+    "🚴‍♂️💨 תמשיך לזוז, תמשיך להתקדם, תמשיך להאמין. אתה על זה! 🔥💯🙌",
+    "💎💪 לחץ הופך פחם ליהלום. כל מאמץ שלך היום שווה זהב ✨🏆🔥",
+    "🎉🥳 תחגוג כל הצלחה קטנה, ואל תוותר על הגדולות! בהצלחה 🍀💪✈️",
+    "🧗‍♂️⛰️ כל עלייה מתחילה בצעד אחד. תעשה אותו היום ואל תסתכל אחורה 💪🔥🌟",
+    "🌞💪 בוקר טוב אלוף! היום אתה בוחר בעצמך, ולא מוותר 🙌🔥💯",
+    "⚡🏁 המשמעת של היום היא החופשה בלונדון של מחר 🇬🇧✈️😎 קדימה! 💪",
+    "❤️‍🔥💪 אתה ראוי לכל ההצלחה שבעולם. אל תוותר עליה, ואל תוותר על עצמך 🍀✨🚀",
+]
+
+
 _F = ("-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,'Noto Sans Hebrew',sans-serif")
 _TD = "padding:8px 6px;border-bottom:1px solid #e5e7eb;text-align:right;vertical-align:top"
 _TH = "padding:8px 6px;border-bottom:2px solid #e5e7eb;text-align:right;font-size:12px;color:#6b7280"
@@ -255,7 +280,8 @@ def _flight_he(f: Flight) -> str:
     return f"{f.airline} · {stop} · {_AIRPORTS.get(f.airport, f.airport)}{bag}"
 
 
-def build_payload(results: list[TripResult], deals: list, failed_sites: list[str]) -> Optional[EmailPayload]:
+def build_payload(results: list[TripResult], deals: list, failed_sites: list[str],
+                  cheer: str = "") -> Optional[EmailPayload]:
     ok = [r for r in results if r.flights]
     if not ok and not deals:
         return None
@@ -281,7 +307,11 @@ def build_payload(results: list[TripResult], deals: list, failed_sites: list[str
         f'<div style="font-size:13px;color:#6b7280">יציאה {span}.{deps[0].year if deps else ""} · {days_txt} '
         f'({nights.start}-{nights.stop - 1} לילות) · כל שדות התעופה בלונדון · עדכון יומי</div></td></tr>',
     ]
-    text = [f"טיסות ללונדון · יציאה {span} · {days_txt}", ""]
+    if cheer:
+        out.insert(4, '<tr><td style="padding:16px 14px 4px;text-align:center"><div style="background:#fff7ed;'
+                      'border:2px solid #fdba74;border-radius:14px;padding:14px 16px;font-size:18px;'
+                      f'font-weight:700;line-height:1.6;color:#9a3412">{escape(cheer)}</div></td></tr>')
+    text = ([cheer, ""] if cheer else []) + [f"טיסות ללונדון · יציאה {span} · {days_txt}", ""]
 
     if best:
         line = (f'הזול ביותר: <b>{_usd(best.price)}</b> לאדם הלוך-חזור, {_day(best_trip.depart)} עד '
@@ -353,6 +383,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--to", default="", help="comma-separated recipients (required unless --dry-run)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--html", default="", help="also write the HTML to this file")
+    ap.add_argument("--copy-to", default="", help="comma-separated: also send the same email, as a separate message")
+    ap.add_argument("--cheer", action="store_true", help="open the email with a random encouraging line")
     args = ap.parse_args(argv)
 
     pairs = trips()
@@ -363,7 +395,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         deals_future = pool.submit(site_deals, pairs)
         results = search_all(pairs)
         deals, failed = deals_future.result()
-    payload = build_payload(results, deals, failed)
+    import random
+    payload = build_payload(results, deals, failed, cheer=random.choice(CHEERS) if args.cheer else "")
     if payload is None:
         log.error("London: no flights read and no deals; nothing sent")
         print("nothing to send")
@@ -381,9 +414,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     from price_watcher import config
     from price_watcher.email_sender import _send_via_smtp
-    _send_via_smtp(payload, config.load().email, to=to)
+    cfg = config.load().email
+    _send_via_smtp(payload, cfg, to=to)
     log.info("London email sent to %d recipient(s)", len(to))
     print(f"sent to {len(to)} recipient(s)")
+    copy = [t.strip() for t in args.copy_to.split(",") if t.strip()]
+    if copy:
+        # A separate message, so the main recipient never sees the copy address.
+        _send_via_smtp(payload, cfg, to=copy)
+        print(f"copy sent to {len(copy)} recipient(s)")
     return 0
 
 
