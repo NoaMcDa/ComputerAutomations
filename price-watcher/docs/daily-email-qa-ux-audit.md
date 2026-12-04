@@ -1,9 +1,30 @@
 # Daily deals email: QA and UX audit
 
-Date: 2026-12-01 (re-check of the 2026-11-15 audit, last re-checked
-2026-11-30). Scope: the combined daily email ("דוח יומי") built by
+Date: 2026-12-04 (re-check of the 2026-11-15 audit, last re-checked
+2026-12-01). Scope: the combined daily email ("דוח יומי") built by
 `build_daily_payload` in `price-watcher/src/price_watcher/email_sender.py`, on
 `main` @ `a158dfd`, plus a preview of open PR #66 (vanilla) @ `93c768f`.
+
+## Re-check 2026-12-04
+
+**Verdict: nothing has changed since 2026-12-01, so the 2026-11-30 audit
+still stands as written. All 38 tickets are open: 30 in section 4 and 8 in
+section 7.**
+
+- `main` is still at `a158dfd` (#64, 2026-11-14). #65 is still open at
+  `6ad918c` and #66 at `93c768f`. No commit was pushed and no issue or pull
+  request was updated after 2026-12-01.
+- The fixture was rendered again on `main` and gives the same figures: 111,702
+  bytes of HTML, subject 156 characters, 23 rows with a raw condition tag,
+  18 of 29 lead rows conditional.
+- Not repeated today, because the code is identical: the Chromium width and
+  height measurements, the #66 render, the test suite and the live dry run.
+  The 2026-11-30 and 2026-12-01 results for those are carried over.
+- No email was attached to this run either. The audit remains based on
+  invented fixture data put through the real pipeline, with the limits listed
+  below. A real sent email (HTML or `.eml`) committed to the repository would
+  let the parsing findings be checked against real product names.
+- Per the constraint, nothing here touches the sending schedule or frequency.
 
 ## Re-check 2026-12-01
 
