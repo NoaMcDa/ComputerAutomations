@@ -16,3 +16,12 @@ Since 2026-11-30 the fixture also builds a vanilla report (16 invented iHerb
 products through `creatine._parse_cells`, `vanilla.to_items` and
 `vanilla.apply_previous`). It is used only when `price_watcher.vanilla`
 exists, that is on the #66 branch.
+
+Since 2026-12-05 there is also `render_london.py`, for the London-only email
+on `feat/london-email`. Run it on that branch:
+
+    python docs/audit-fixture/render_london.py . /tmp/audit-out
+
+It writes `london.html`, `london.txt`, `london_subject.txt` and
+`london_nodeals.html`, and prints the subject and header for three edge-case
+settings.

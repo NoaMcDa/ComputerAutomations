@@ -1,9 +1,48 @@
 # Daily deals email: QA and UX audit
 
-Date: 2026-12-04 (re-check of the 2026-11-15 audit, last re-checked
-2026-12-01). Scope: the combined daily email ("דוח יומי") built by
+Date: 2026-12-05 (re-check of the 2026-11-15 audit, last re-checked
+2026-12-04). Scope: the combined daily email ("דוח יומי") built by
 `build_daily_payload` in `price-watcher/src/price_watcher/email_sender.py`, on
-`main` @ `a158dfd`, plus a preview of open PR #66 (vanilla) @ `93c768f`.
+`main` @ `a158dfd`, plus previews of open PR #66 (vanilla) @ `93c768f` and of
+the new branch `feat/london-email` @ `46b0680`.
+
+## Re-check 2026-12-05
+
+**Verdict: the daily deals email is unchanged, so the 2026-11-30 audit still
+stands and its 38 tickets are all open. One new thing appeared: a separate
+London-only flights email on an unmerged branch. It is previewed in section 8,
+with 7 new tickets (45 in total).**
+
+- `main` is still at `a158dfd` (#64, 2026-11-14). #65 is still open at
+  `6ad918c` and #66 at `93c768f`. No issue or pull request was updated since
+  2026-12-04.
+- The fixture was rendered again on `main` and gives the same figures: 111,702
+  bytes of HTML, subject 156 characters, 23 rows with a raw condition tag,
+  18 of 29 lead rows conditional.
+- New since the last run: branch `feat/london-email` (4 commits on
+  2026-12-04, no pull request). It adds `london.py`, a standalone email with
+  Tel Aviv to London round-trip prices from Google Flights for fixed dates,
+  plus London deals from the eight vacation sites. It does not touch the daily
+  email: `build_daily_payload` and every module it calls are identical to
+  `main`.
+- The London email was rendered from invented data
+  (`audit-fixture/render_london.py`) and measured in Chromium at 360 and
+  800 px. Its 6 tests pass. The live Google Flights search was not run: it
+  needs Microsoft Edge, which is not installed here, so `parse_rows` is
+  untested against today's real result page.
+- Main points for the London email: on a phone each of the 12 date rows is
+  136 px tall because the flight details wrap one word per line (UX-17); the
+  "cheapest direct flight" line gives a price with no dates (BUG-39); and when
+  a deal site fails, the empty-state sentence still lists it as checked
+  (BUG-40).
+- Not repeated today, because the code is identical: the Chromium
+  measurements of the daily email, the #66 render, the full test suite and the
+  live dry run.
+- No email was attached to this run either. Both audits are based on invented
+  fixture data put through the real pipeline. A real sent email (HTML or
+  `.eml`) committed to the repository would let the parsing findings be
+  checked against real product names.
+- Per the constraint, nothing here touches the sending schedule or frequency.
 
 ## Re-check 2026-12-04
 
@@ -937,3 +976,150 @@ unit prices are per gram). Priority order: UX-15, BUG-33, then the rest.
 - Each table's first row has the label, in both HTML and plain text.
 - The words "מחית וניל" do not appear in the email.
 - The Frontier alcohol-free row shows the "ללא אלכוהול" mark.
+
+## 8. Preview of `feat/london-email` (London-only flights email), not merged
+
+A separate email, not part of the daily deals email. Rendered on 2026-12-05
+at `46b0680` from invented data: 12 date pairs (3 departures, 3 to 6 nights),
+one pair unread, one pair with no nonstop, two site deals, one failed site,
+and a cheer line. Result: subject 40 characters, 17,430 bytes of HTML, no
+sideways scroll at 360 px, 2,368 px tall at 360 px (3 screens) and 1,282 px
+at 800 px. The email is small and well under Gmail's clipping limit, and it
+opens with the answer, which the daily email does not. The problems are in
+the table and in a few strings.
+
+Findings:
+
+- L1. At 360 px the trip table has five columns in 346 px. The two price
+  columns are about 60 px wide, so the detail line wraps one word per line:
+  "Wizz / Air · / ישירה · / לוטון · / בלי / טרולי". Each row is 136 px;
+  the 12 rows take 1,621 of the 2,368 px. At 800 px a row is 51 px.
+- L2. The summary box says `הטיסה הישירה הזולה ביותר: $198, Wizz Air · ישירה ·
+  לוטון · בלי טרולי.` with no dates. When the cheapest flight overall is that
+  same nonstop, the box prints it twice.
+- L3. With no London deals and "טרווליסט" failed, the section says "אין כרגע
+  דילים ... באתרים (איסתא, אשת, השטיח המעופף, גוליבר, חוליו, טרווליסט, ...).
+  נבדק כל יום." and the footnote says "לא נבדקו היום: טרווליסט."
+- L4. Site deals show `USD 689` (the price was 689.50; the plain text shows
+  `689.50 USD`) and `ILS 1290`, next to flight prices written `$198`. A
+  shekel deal is listed among dollar deals, sorted by the bare number.
+- L5. The date span is built from two day numbers and the first month.
+  `2027-04-29..2027-05-02` gives "לונדון 29-2.4"; a single date gives
+  "1-1.5"; equal minimum and maximum nights gives "5-5 ימים".
+- L6. A row shows airline, stops and airport, and nothing about time: no
+  departure hour, no duration. A 16-hour two-stop flight and a 5.5-hour
+  nonstop look the same apart from the price, and the cheapest is picked on
+  price alone. The stop is a raw code ("עצירה ב-SAW") while London airports
+  are named in Hebrew. Two stops show no airports.
+- L7. "לחיפוש" and "לדיל" links are 46 × 17 px. 35 text elements are 12 px
+  grey. The cheer box is 138 px tall and sits above the price summary; as the
+  first text in the body it is also what a mail client shows as the preview
+  line, in place of the price.
+- L8. `no_cabin_bag` is set by substring match on the long row text: `"$94"`
+  also matches a row priced `$940`, and `startswith("6:05 AM")` is the only
+  tie to the flight. Low risk; untested.
+- L9. Deals are cut at 10 with no "ועוד N". The module is not mentioned in
+  the README, and `build_payload` has no test with site deals.
+
+Priority order: UX-17, BUG-39, BUG-40, then the rest. These apply only if the
+branch merges.
+
+---
+
+**Issue Key / ID:** UX-17
+**Title:** London trip table: rows are 136 px tall on a phone, details wrap one word per line
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** The table "המחיר הזול לכל צירוף תאריכים" has five columns (יציאה, חזרה, הכי זול, הישירה הזולה, link). At 360 px the price columns are about 60 px, so `Pegasus · עצירה ב-SAW · סטנסטד · בלי טרולי` breaks into six lines. 12 rows take 1,621 px, two of the email's three screens.
+**Expected Behavior:** A compact price grid: one row per departure date, one column per trip length (4, 5, 6, 7 days), each cell the cheapest price and, under it, the cheapest nonstop price when different. Flight details are written once below the grid for the three cheapest combinations only. Each cell links to its search.
+**Acceptance Criteria (AC):**
+- With the fixture (`audit-fixture/render_london.py`), the price section is 500 px or less at 360 px.
+- No cell breaks a single airline or airport name across lines at 360 px.
+- The overall cheapest cell is still highlighted, and an unread combination shows "לא נקרא".
+- Every combination still has a link to its Google Flights search.
+- The plain-text part lists the same prices, one line per departure date.
+
+---
+
+**Issue Key / ID:** BUG-39
+**Title:** "Cheapest direct flight" line has no dates and repeats the cheapest flight
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** `build_payload` keeps `best_trip` for the cheapest flight but not for `best_direct`. The box reads `הטיסה הישירה הזולה ביותר: $198, Wizz Air · ישירה · לוטון · בלי טרולי.` The reader has to scan 12 rows to find which dates that is. When the overall cheapest is a nonstop, both lines describe the same flight.
+**Expected Behavior:** The direct line carries its dates in the same form as the first line. When the cheapest flight is itself nonstop, the box has one line that says so.
+**Acceptance Criteria (AC):**
+- Fixture with the cheapest nonstop on a different pair: the line reads "הטיסה הישירה הזולה ביותר: $290, שבת 1.5 עד רביעי 5.5, ...".
+- Fixture where the cheapest overall is nonstop: one line, containing "ישירה", and no second line.
+- No nonstop on any pair: one line, and no "ישירה" line.
+- The plain-text part matches.
+
+---
+
+**Issue Key / ID:** BUG-40
+**Title:** Empty deals section says a failed site was checked
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** The empty-state text is a fixed string naming all eight sites and ending "נבדק כל יום". With `failed_sites=["טרווליסט"]` the email says there are no London deals at טרווליסט and, four lines down, "לא נבדקו היום: טרווליסט."
+**Expected Behavior:** The sentence names only the sites that answered. Failed sites appear once, in the same section.
+**Acceptance Criteria (AC):**
+- With one failed site, its name is absent from the "אין כרגע דילים" sentence and present in a "לא נבדקו היום" line directly below it.
+- With all sites failed, the section reads "אתרי הנופש לא נבדקו היום" and does not claim there are no deals.
+- The site names come from `vacations._SOURCES`, not from a literal string.
+
+---
+
+**Issue Key / ID:** BUG-41
+**Title:** Site deal prices: currency code instead of symbol, truncated amount, mixed currencies in one sorted list
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** The deals table prints `{int(d.price)} {d.currency}`: `USD 689` for 689.50 (plain text: `689.50 USD`) and `ILS 1290`. Flights above use `$198`. `site_deals` sorts by the number alone, so ₪1,290 sorts after $689 although it is the cheaper deal.
+**Expected Behavior:** Deals use the same money format as flights (`$690`, `₪1,290`), rounded, with thousands separators. Deals are ordered within one currency; another currency is listed after, under its own label.
+**Acceptance Criteria (AC):**
+- 689.50 USD renders "$690" in HTML and in plain text.
+- 1290 ILS renders "₪1,290".
+- "USD" and "ILS" do not appear in the email.
+- A shekel deal is never placed between two dollar deals.
+
+---
+
+**Issue Key / ID:** BUG-42
+**Title:** Date span and day range in the subject and header are wrong at the edges
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `span = f"{first.day}-{last.day}.{first.month}"` and `days_txt = f"{lo + 1}-{hi + 1} ימים"`. `PW_LONDON_DEPARTURES=2027-04-29..2027-05-02` gives the subject "לונדון 29-2.4: ..."; a single date gives "1-1.5"; `MIN_NIGHTS = MAX_NIGHTS = 4` gives "5-5 ימים (4-4 לילות)". The defaults are not affected.
+**Expected Behavior:** A span across months shows both months; a single date or a single length is written once.
+**Acceptance Criteria (AC):**
+- `2027-04-29..2027-05-02` → "29.4-2.5".
+- `2027-05-01` → "1.5".
+- 4 to 4 nights → "5 ימים (4 לילות)".
+- Default settings still give "1-3.5" and "4-7 ימים (3-6 לילות)".
+- A range across a year end shows the year of each end in the header line.
+
+---
+
+**Issue Key / ID:** UX-18
+**Title:** Show departure time and duration, and name the stop airport
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `Flight` holds `depart_time`, `arrive_time` and `duration`, and none is shown. A row reads `Aegean, Sky Express · 2 עצירות · גטוויק`; the fixture flight takes 16 hr 20 min. A one-stop flight shows `עצירה ב-SAW`. The cheapest is chosen on price alone, so a long two-stop flight can lead the email by a few dollars.
+**Expected Behavior:** Details include departure hour in 24-hour form and total duration in Hebrew ("06:05 · 5:35 שע'"). Stop airports are named by city. A flight more than twice the length of the shortest nonstop is not chosen as "הכי זול" unless nothing else exists; it may be mentioned as a note.
+**Acceptance Criteria (AC):**
+- `6:05 AM` renders "06:05"; `5 hr 35 min` renders "5:35 שע'".
+- `SAW` renders "איסטנבול"; an unknown code is shown as is.
+- With a $224 flight of 16 hr 20 min and a $229 flight of 9 hr 40 min, the cell shows $229.
+- The footnote says how long flights are treated.
+
+---
+
+**Issue Key / ID:** UX-19
+**Title:** London email: small tap targets, 12 px text, preview line, and loose cabin-bag match
+**Type:** UX Enhancement
+**Priority:** P3 - Low
+**Context & Current Behavior:** "לחיפוש" and "לדיל" are plain links of 46 × 17 px. 35 text elements are 12 px `#6b7280`. With `--cheer`, the 138 px cheer box is the first body text, so the inbox preview shows the cheer and not the price. `no_cabin_bag` matches the long row by `startswith(time)`, airline and price as substrings (`$94` matches `$940`). Deals stop at 10 silently.
+**Expected Behavior:** Links are padded to at least 44 px high. Detail text is 13 px or larger. A hidden preheader carries the price summary whether or not there is a cheer. The cabin-bag match compares the price as a whole token. A cut list ends with "ועוד N".
+**Acceptance Criteria (AC):**
+- Every link's box is 44 px high or more at 360 px.
+- No text under 13 px.
+- The first text node in `<body>` is the price summary, hidden from view, in both cheer and no-cheer emails.
+- A test: rows at `$94` (with the overhead-bin note absent) and `$940` (present), same time and airline, mark only the `$940` flight.
+- With 12 deals, the section shows 10 and "ועוד 2".
