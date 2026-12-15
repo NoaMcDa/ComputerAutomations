@@ -1,9 +1,21 @@
 # Daily deals email: QA and UX audit
 
-Date: 2026-12-12, re-checked 2026-12-13 and 2026-12-14. Scope: the combined daily email ("דוח יומי") built by
+Date: 2026-12-12, re-checked 2026-12-13, 2026-12-14 and 2026-12-15. Scope: the combined daily email ("דוח יומי") built by
 `build_daily_payload` in `price-watcher/src/price_watcher/email_sender.py`,
 on `main` @ `a158dfd`. This replaces the audit of 2026-11-12 (`34164d0`);
 section 5 lists what happened to each ticket from that audit.
+
+## Re-check 2026-12-15
+
+**Verdict: nothing has changed since 2026-12-12, so the audit stands as
+written. All 21 tickets in section 4 are open (14 BUG, 7 UX).**
+
+- `main` is still at `a158dfd`, #65 at `6ad918c`, #66 at `93c768f` and
+  `feat/london-email` at `46b0680`. No issue or pull request was updated
+  after 2026-11-22.
+- Nothing was rendered or measured again today, and no email was attached to
+  this run. All figures below are from the 2026-12-12 run on fixture data.
+- Nothing here touches the sending schedule or frequency.
 
 ## Re-check 2026-12-14
 
