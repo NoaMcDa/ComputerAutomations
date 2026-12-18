@@ -1,11 +1,11 @@
 # Daily deals email: QA and UX audit
 
-Date: 2026-12-12, re-checked daily through 2026-12-17. Scope: the combined daily email ("דוח יומי") built by
+Date: 2026-12-12, re-checked daily through 2026-12-18. Scope: the combined daily email ("דוח יומי") built by
 `build_daily_payload` in `price-watcher/src/price_watcher/email_sender.py`,
 on `main` @ `a158dfd`. This replaces the audit of 2026-11-12 (`34164d0`);
 section 5 lists what happened to each ticket from that audit.
 
-## Re-check 2026-12-17
+## Re-check 2026-12-18
 
 **Verdict: nothing has changed since 2026-12-12, so the audit stands as
 written. All 21 tickets in section 4 are open (14 BUG, 7 UX).**
@@ -20,7 +20,7 @@ written. All 21 tickets in section 4 are open (14 BUG, 7 UX).**
   fixture data put through the real parsers and renderer, not on a real sent
   email. The sandbox still blocks the data sources (checked today: the two
   price-feed hosts, Carrefour, iHerb and EA all refused).
-- The re-checks of 2026-12-13 through 2026-12-16 reached the same verdict on
+- The re-checks of 2026-12-13 through 2026-12-17 reached the same verdict on
   the same commits.
 - Nothing here touches the sending schedule or frequency.
 
