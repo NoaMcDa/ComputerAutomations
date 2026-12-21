@@ -1,0 +1,601 @@
+# Daily deals email: QA and UX audit, 2026-12-20
+
+Scope: the combined daily email ("דוח יומי") built by `build_daily_payload` in
+`price-watcher/src/price_watcher/email_sender.py`, on `main` @ `a158dfd`.
+This follows the audit of 2026-11-12 (`daily-email-qa-ux-audit.md`); section 5
+lists what happened to that backlog.
+
+Per the constraint, nothing here touches the sending schedule, frequency or
+dispatch timing.
+
+> **Re-check, 2026-12-21:** no code change since this audit. `main` is still
+> at `a158dfd` (2026-11-14); no branch, pull request or issue has moved since
+> 2026-12-20. Four findings were re-run against `main` and still reproduce:
+> Q2 (quantity limit read as a multi-buy deal), Q3 (`PromotionStartDate` is
+> never read), Q15 (`עצמות בקר למרק קפוא` filtered out) and Q16
+> (`שניצל הודו טרי` filtered out). The other findings were not re-run. The
+> backlog in section 4 stands unchanged.
+
+## How this audit was done, and its limits
+
+- **No email was attached to the audit request**, and none is stored in the
+  repository. The audit is of the code that generates the email.
+- **No live data.** The sandbox blocks every source (supermarket price portals,
+  iHerb, EA, all eight travel sites, the watched shops). A live run produced
+  only the "everything failed" email; that email is audited in 2.6.
+- **Populated email: feed-shaped fixtures through the real code.** Meat rows
+  were written as PriceFull/PromoFull XML (35 items, 8 stores, 5 chains) and
+  parsed by `_scan_store` and `_finalize_report`. Vacation deals went through
+  `_classify` and `_continent_groups`. Creatine and site promos came from the
+  captured pages in `tests/fixtures`. Sims packs were built by hand (21 on sale).
+- The fixture uses the condition tags named in the request (`מוג 3`, `ע.מלאי`,
+  `ת.קצר`, `ס.בודדים`, `2 ב110`, `מעל 99 ש״ח`). How often each phrasing occurs
+  in the real feeds is not known from here.
+- Findings are marked **Confirmed** (reproduced in the parser or measured in
+  the rendered page) or **To verify** (needs a real feed or a real mail client).
+- Measurements: Chromium, 800 px and 375 px viewports. Not checked in Gmail,
+  Outlook or Apple Mail.
+- Not audited: the optional Facebook Marketplace section (off by default), and
+  the unmerged branches `feat/butchers` and `feat/vanilla`.
+
+## 1. Executive summary
+
+**Verdict: the email is more accurate than a month ago, but it is still a
+reference dump, and the meat section still shows some wrong or missing prices.**
+
+The November blockers on pricing are fixed: multi-buy deals are priced per
+unit, everything is ranked per kg, cheese and payment-method "discounts" are
+gone. What remains:
+
+1. **A price ten times too low can top a table.** A weighed item priced per
+   100 g is labelled and ranked as a per-kg price. Goose liver at ₪44.90 per
+   100 g is shown as "₪44.90 לק״ג" (BUG-18).
+2. **Real deals are dropped and shown as "מחיר רגיל".** A quantity limit such
+   as "מוגבל ל 2 ק"ג ב 19.90" is read as "2 for ₪19.90", judged inconsistent,
+   and discarded (BUG-19).
+3. **Deals that are not valid today are shown.** Validity dates are never
+   compared with today: promotions that ended on 18/12 and 19/12, and one that
+   starts on 27/12, were all rendered on 20/12 (BUG-20).
+4. **Likely still clipped by Gmail.** 79 KB with 95 meat rows, 174 KB with 290.
+   Each meat row costs about 0.4 KB, so roughly 115 or more meat rows cross
+   Gmail's ~102 KB limit once the vacation tables are full (BUG-02).
+5. **The vacation table breaks phones.** At 375 px the six-column packages
+   table forces the page to 489 px wide, and one deal row is up to 397 px tall
+   (BUG-28).
+6. **Low signal.** 95 meat rows of which many are regular prices, 21 Sims rows
+   repeated daily, 26 vacation rows, about 18 phone screens in total. Nothing
+   says what is new or worth acting on today (UX-01, UX-04, UX-10).
+
+What works: `₪` and `$` stay attached to their numbers in RTL, each section has
+a failure state and failures reach the subject line, per-kg ranking is
+explained in the email, and deal rows carry an end date and branch names.
+
+## 2. QA and bug findings
+
+### 2.1 Pricing and calculation
+
+| # | Finding | Evidence | Status |
+|---|---|---|---|
+| Q1 | Weighed item priced per 100 g is treated as per kg. `_unit_kg` returns `None` on purpose, but `MeatPromo.kg_per_unit` then falls back to 1 kg for any weighed item. | `כבד אווז טרי במשקל`, `UnitOfMeasure` "100 גרם", 49.90 → 44.90: rendered "₪44.90 לק״ג, −10%", first in its table. Real price ₪449/kg. | Confirmed |
+| Q2 | Quantity-limit text is parsed as a multi-buy deal by `_DESC_DEAL_RE`. The "stated" unit price then contradicts the feed price, so the deal is dropped and the item is listed at its regular price. | `שוקיים עוף טרי מוגבל ל 2 ק"ג ב 19.90 לק"ג` → stated ₪9.95, deal dropped, row shows "₪29.90 · מחיר רגיל". Same for `מוג 3 ב 29.90` and `עד 3 קג ב29.90`. | Confirmed in the parser. Frequency in real feeds: to verify |
+| Q3 | Promotion validity is not checked. `PromotionStartDate` is never read; the end date is displayed but not compared with today. | On 20/12 the email showed "עד 18/12" (2 rows), "עד 19/12" (1 row), and a deal starting 27/12 as live (4 rows). | Confirmed in the parser. Whether feeds carry such rows: to verify |
+| Q4 | One promotion over several cuts collapses to one row. The dedupe key is (chain, description, price per kg); the first item's name and category win. | `מגשי עוף טרי 3 ב 100` on כרעיים, חזה and כנפיים trays → one row "כרעיים עוף טרי מגש"; the other two cuts appear nowhere. | Confirmed |
+| Q5 | A category table can contain no deal. The top 5 by price per kg mixes deals with regular prices, so cheaper regular items push the deal out. | 5 regular rows at ₪25.90–29.90 and one deal at ₪49.90: table "חזה / פילה עוף" shows 5 rows, 0 deals, under the heading "מבצעי בשר". | Confirmed |
+| Q6 | The same item of one chain fills several rows when branches differ by a shekel. | `אסאדו בקר טרי עם עצם`: שופרסל on rows 1, 2 and 3 (₪39.95, ₪40.45, ₪40.95), one branch each. | Confirmed |
+| Q7 | Conditional prices look like plain prices. For weighed items the multi-buy line is suppressed; "1+1" and spend thresholds have no marker at all. | `אנטריקוט בקר טרי` "2 ב110" → "₪55.00, −63%" with no "2 ק״ג" condition. `אסאדו 1+1` → "₪39.95". `כנפיים עוף 9.90 לקג בקניה מעל 99 ש"ח` → "₪9.90". The condition survives only as raw text under the item name. | Confirmed |
+| Q8 | The multi-buy total is printed with the feed's raw decimals. | `DiscountedPrice` 60.0000 → "מבצע 3 ב-₪60.0000". | Confirmed in code. Whether a feed sends 4 decimals: to verify |
+| Q9 | End date has no year and no sanity bound. | A promotion ending 2031-12-31 renders "עד 31/12". | Confirmed |
+| Q10 | A ₪-priced vacation deal sits in a `$` table, is always sorted last, and is skipped by the price badges. | `רודוס` ₪2,980 per couple is row 13 of 13 in Europe; "₪596 ללילה" under twelve `$` values. | Confirmed |
+| Q11 | `DiscountRate` outside 0–100 is ignored silently (possible hundredths-of-percent feeds). | Carried over from November (Q6 there). | To verify against a real feed |
+
+### 2.2 Parsing artifacts
+
+| # | Finding | Evidence | Status |
+|---|---|---|---|
+| Q12 | Raw condition tags are printed as they arrive, in the item name and in the note under it. | `חזה עוף טרי מותג 13 מוג 3` / `חזה עוף מבצע 13 ע.מלאי`; `כרעיים עוף קפוא ס.בודדים`; `… ת.קצר`; `2 ב110`. | Confirmed |
+| Q13 | The note repeats the item name. HTML hides it only on an exact match; the plain-text part never hides it. | HTML: `בשר טחון בקר טרי` / `טחון בקר טרי`. Text: `לשון בקר קפואה` on two consecutive lines, every row. | Confirmed |
+| Q14 | Text is cut mid-word with no ellipsis. | Item name `[:60]`; promo note `[:60]`; "מה כלול" lines `[:80]` ("…לפי זמינו"); creatine name `[:70]` ("…Unflavored, 1 " loses the weight); flight details `[:90]`; site promo `[:300]` ("…ללא מוצרי הום, משקפי"). | Confirmed |
+| Q15 | The most common name for beef bones is filtered out as soup. | `_is_meat_product("עצמות בקר למרק קפוא")` is False; `עצמות בקר` is True. Bones were added in #64. | Confirmed |
+| Q16 | Fresh turkey schnitzel is excluded although the turkey-breast rule lists "שניצל". | `_is_meat_product("שניצל הודו טרי")` is False. | Confirmed. Intent to verify |
+| Q17 | Site promo text takes in the neighbouring banner. | MyProtein: "Home & Pick up Point Extra 10% on first order \| Code: NEWMYP Premium quality, best price App Exclusive". | Confirmed |
+| Q18 | Conditional and dated site promos are presented like site-wide ones. | `NEWMYP` is first-order only; `SINGLES20` text says "בתוקף עד 11.11". Both render as a red "N% הנחה" with a code. | Confirmed |
+| Q19 | The subject always says "עד N%", including for a flat discount, and picks the largest number on any site. | "עד 30% הנחה ב-MyProtein" for "30% OFF EVERYTHING". | Confirmed |
+
+### 2.3 Layout and rendering
+
+| # | Finding | Evidence | Status |
+|---|---|---|---|
+| Q20 | Vacation tables overflow a phone. | 375 px viewport: page width 489 px with the packages table, 427 px with only the flights table. Columns 19/105/93/67/59/66 px. With both vacation tables removed the page is 384 px, still 9 px over; the source was not isolated. | Confirmed |
+| Q21 | "מה כלול" is unreadable at phone width. | 67 px column, one or two words per line; rows average 126 px, the tallest is 397 px. | Confirmed |
+| Q22 | Total length. | 375 px: 14,428 px (about 18 screens). Meat starts at 2,235 px, vacations at 9,082 px. 800 px: 11,595 px. | Confirmed |
+| Q23 | Size against Gmail's limit. | 79,047 bytes with 95 meat rows and 26 vacation rows. 174,245 bytes with 290 meat rows and 51 vacation rows. About 0.4 KB per meat row; other sections 41–54 KB. | Confirmed (measured). Real row count: to verify |
+| Q24 | All table styling depends on a `<style>` block. Clients that strip it show unstyled rows and a plain link instead of the deal button. | `_MEAT_CSS`, `_VAC_CSS` in `<head>`. | Confirmed in code. Client behaviour: to verify |
+| Q25 | English text in an RTL block is reordered. | "30% OFF EVERYTHING" renders as "OFF EVERYTHING 30%". The condition `<div>` has no `dir="auto"`. | Confirmed |
+| Q26 | "No deals" is styled as an error, and the chain is listed twice. | `רשתות ללא מבצעים: סטופ מרקט` in red `#991b1b`; the same chain is in the "רשתות" line. | Confirmed |
+| Q27 | Sims table wraps and repeats. | 375 px: "50% הנחה" breaks onto two lines in every row; every name starts "The Sims 4"; prices are `$` in a `₪` email with no note. | Confirmed |
+| Q28 | No date, no preheader, no dark-mode declaration. | Header is "דוח יומי" only; no hidden preview text; no `color-scheme` meta. | Confirmed |
+| Q29 | Plain-text part is a second full dump. | 614 lines, 38.7 KB; `₪` and numbers inside RTL lines without direction marks. | Confirmed |
+
+### 2.4 Curation numbers from the fixture
+
+| Section | Rows shown | Share of a 375 px email |
+|---|---|---|
+| Site promos | 4 cards | 0–850 px |
+| Creatine | 1 card + top 5 | 850–1,250 px |
+| Sims 4 | 21 rows, unchanged from the day before | 1,250–2,235 px |
+| Meat | 95 rows in 19 tables | 2,235–9,082 px (47%) |
+| Vacations | 16 packages + 10 flights | 9,082–14,428 px (37%) |
+
+### 2.5 Badges and notes in the vacation section
+
+- With two deals in a continent, one row collects three badges
+  ("החבילה הכי זולה · הכי משתלם · הכי קצר"). Confirmed.
+- "הכי קצר" goes to the first of many 3-night deals. Confirmed.
+- The summary card carries a block of method notes (windows per continent,
+  price definitions) before the first deal; the legend repeats in both cards.
+
+### 2.6 The failure email (real run, 2026-12-20)
+
+Subject: `דוח יומי: סריקה נכשלה: קריאטין, סימס 4, בשר, חופשות`.
+
+- Technical text reaches the reader: `שגיאה: ProxyError` for ten chains, and
+  `Chromium לא מותקן (יש להריץ: playwright install chromium)`.
+- Twelve chains are listed one by one with the same reason.
+
+### 2.7 Already tracked elsewhere (not re-ticketed)
+
+| Issue | Topic |
+|---|---|
+| #19 | Sims 4: only the first 50 packs are scanned |
+| #50 | Meat scan area and top 5 per category |
+| #65 | Online butchers in the meat tables (open PR) |
+
+## 3. UX and content curation critique
+
+**The email still answers "what did the scan find" and leaves "what should I
+do today" to the reader.** Recommendations, in order of value:
+
+1. **Open with "היום שווה לדעת", at most five lines.** One line each: what,
+   where, price per unit, why it qualifies (new today, lowest seen, ends
+   tomorrow). Candidates: new meat deals against `supermarkets-state.json`,
+   a creatine price change, newly discounted Sims packs, the cheapest package
+   with luggage. Everything below is reference.
+2. **Meat: deals only, one row per chain per cut.** Merge branches of a chain
+   into one row with a price range. Show the cheapest regular price as one
+   grey benchmark line under the table ("הזול ביותר לא במבצע: ₪61.90, רמי
+   לוי") instead of four regular-price rows.
+3. **Group cuts into five blocks** (עוף, הודו, בקר, כבש, קפואים) with a
+   two-level heading, instead of 19 to 58 equal tables and a paragraph listing
+   their names.
+4. **Replace raw tags with badges, and put conditions beside the price.**
+
+   | Raw | Badge |
+   |---|---|
+   | `מוג 3` | מוגבל ל-3 |
+   | `ע.מלאי` | עד גמר המלאי |
+   | `ת.קצר` | תוקף קצר |
+   | `ס.בודדים` | בסניפים נבחרים |
+   | `מעל 99 ש״ח` | בקנייה מעל ₪99 |
+   | `2 ב110` (weighed) | בקניית 2 ק״ג |
+   | `1+1` | 1+1 |
+
+5. **Collapse what did not change.** Sims with no change: one line
+   ("21 חבילות במבצע, ללא שינוי"). Creatine with no change: one line with the
+   price. Show the full tables only on the day something changes.
+6. **Vacations on a phone: one card per deal**, destination and dates on the
+   first line, price per night and total on the second, inclusions as one
+   comma-separated line.
+7. **Move method notes to a footer.** Ranking rules, departure windows and
+   price definitions belong at the end, one line each.
+8. **Bridge the four themes with one summary strip** under the header: one
+   chip per section with its status ("בשר: 12 חדשים", "סימס: ללא שינוי",
+   "חופשות: מ-$530 לזוג"). Order sections by what changed today.
+
+## 4. Backlog
+
+Suggested order: BUG-18, BUG-19, BUG-20, BUG-02, BUG-28, then BUG-21, BUG-22,
+UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
+marks a ticket carried over.
+
+---
+
+**Issue Key / ID:** BUG-18
+**Title:** Weighed items priced per 100 g are shown and ranked as per-kg prices
+**Type:** Bug Fix
+**Priority:** P0 - Blocker
+**Context & Current Behavior:** `_unit_kg` returns `None` for a weighed item whose `UnitOfMeasure` is not 1 kg, but `MeatPromo.kg_per_unit` falls back to `Decimal(1)` whenever `is_weighted` is true. `כבד אווז טרי במשקל` (49.90 → 44.90 per 100 g) renders "₪44.90 לק״ג, −10%" and ranks first.
+**Expected Behavior:** The price is converted to per kg (₪449.00) when the unit is known, or the row is counted as "בלי מחיר לק״ג" when it is not.
+**Acceptance Criteria (AC):**
+- A weighed item with `UnitOfMeasure` "100 גרם" at 44.90 shows ₪449.00 per kg.
+- A weighed item with an unrecognised unit has `price_per_kg is None` and is counted in `unpriced_by_category`.
+- A weighed item with `UnitOfMeasure` "קילוגרם" or "יחידה" (Osher Ad) is unchanged.
+- A test covers all three cases.
+
+---
+
+**Issue Key / ID:** BUG-19
+**Title:** Quantity limits in the promotion text are read as multi-buy deals, and the deal is dropped
+**Type:** Parser Refactor
+**Priority:** P0 - Blocker
+**Context & Current Behavior:** `_DESC_DEAL_RE` matches any "N [unit] ב X". `שוקיים עוף טרי מוגבל ל 2 ק"ג ב 19.90 לק"ג` yields a stated price of ₪9.95, which contradicts the feed's ₪19.90, so `_extract_meat_promos` discards the deal. The item then appears as "₪29.90 · מחיר רגיל". Same for `מוג 3 ב 29.90` and `עד 3 קג ב29.90`.
+**Expected Behavior:** A number that follows a limit word (מוגבל, מוג, עד, מקס) or a price followed by "לק״ג" is not a multi-buy. The deal is kept at the feed price and the limit becomes a badge.
+**Acceptance Criteria (AC):**
+- `_desc_unit_price` returns `None` for the three strings above.
+- It still returns 55 for `2 ב110` and 13.33 for `3 ק ג ב 40`.
+- The שוקיים fixture row renders ₪19.90 with a "מוגבל ל-2 ק״ג" marker.
+- Every row dropped by the "stated price" check is logged with its description.
+
+---
+
+**Issue Key / ID:** BUG-20
+**Title:** Promotions outside their validity dates are shown as today's deals
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** `_extract_meat_promos` reads the end date for display only and never reads `PromotionStartDate`. On 20/12 the fixture email showed rows marked "עד 18/12" and "עד 19/12", and a promotion starting 27/12.
+**Expected Behavior:** Only promotions valid on the scan date are listed.
+**Acceptance Criteria (AC):**
+- A promotion whose end date is before today is not rendered.
+- A promotion whose start date is after today is not rendered.
+- A promotion with no dates, or unparsable dates, is kept.
+- The number of rows removed for each reason is logged.
+
+---
+
+**Issue Key / ID:** BUG-02 (carried over)
+**Title:** Daily email can exceed Gmail's size limit and be clipped
+**Type:** Bug Fix
+**Priority:** P0 - Blocker
+**Context & Current Behavior:** Styles moved to a `<style>` block, which cut the per-row cost to about 0.4 KB. The fixture email is 79,047 bytes with 95 meat rows and 174,245 bytes with 290. With full vacation tables (about 54 KB for the other sections), about 115 meat rows reach 102 KB. No size check exists.
+**Expected Behavior:** The HTML part stays under 100 KB on every run.
+**Acceptance Criteria (AC):**
+- `build_daily_payload` measures the HTML and, above 95 KB, trims the lowest-ranked rows per table until it fits, with a "עוד N" note.
+- A test builds 60 categories × 5 rows plus full vacation tables and asserts the result is under 100,000 bytes.
+- The size of each sent email is logged.
+- One real send is opened in Gmail web and the Gmail app with no "View entire message" link.
+
+---
+
+**Issue Key / ID:** BUG-28
+**Title:** Vacation tables overflow the screen on phones
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** At 375 px the six-column packages table forces the page to 489 px (flights table alone: 427 px). "מה כלול" gets 67 px, so text wraps at one or two words per line and a row reaches 397 px.
+**Expected Behavior:** No horizontal scroll at 360 px. Each deal reads in at most four short lines.
+**Acceptance Criteria (AC):**
+- At 360 px and 375 px `document.documentElement.scrollWidth` equals the viewport width.
+- A package is laid out as a card: destination and dates; price per night and total; inclusions on one comma-separated line; the deal button.
+- No deal block is taller than 160 px at 375 px with the audit fixture.
+- The layout works without media queries.
+
+---
+
+**Issue Key / ID:** BUG-21
+**Title:** A promotion that covers several cuts is reduced to one row
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** `_finalize_report` dedupes deals by (chain, promotion description, price per kg). `מגשי עוף טרי 3 ב 100` on כרעיים, חזה and כנפיים trays keeps only "כרעיים עוף טרי מגש"; the other two cuts are lost.
+**Expected Behavior:** Brand variants of one cut merge; different cuts stay separate.
+**Acceptance Criteria (AC):**
+- The dedupe key includes the category.
+- The three-tray fixture yields one row in each of כרעיים עוף, חזה / פילה עוף and כנפיים עוף.
+- Two brands of one cut under one promotion still yield one row.
+
+---
+
+**Issue Key / ID:** BUG-22
+**Title:** Category tables can show no deal at all, and repeat one chain per branch
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** The top 5 by price per kg mixes deals with regular-price items. Five regular rows at ₪25.90–29.90 hide a ₪49.90 deal, so the table has 0 deals under the heading "מבצעי בשר". Separately, `אסאדו בקר טרי עם עצם` puts שופרסל on rows 1–3, one branch each, a shekel apart.
+**Expected Behavior:** Every table shown contains at least its best deal, and a chain appears once per item.
+**Acceptance Criteria (AC):**
+- A table never renders with zero deal rows.
+- Rows of one chain and one item merge into one row with a price range ("₪39.95–40.95") and the branch list.
+- The header states the split, for example "3 מבצעים · 2 במחיר רגיל".
+
+---
+
+**Issue Key / ID:** BUG-25
+**Title:** Conditional prices are displayed as plain prices
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** For weighed items the multi-buy line is suppressed (`multi` requires `not weighted`), so `אנטריקוט בקר טרי` "2 ב110" shows "₪55.00, −63%" with no quantity. `אסאדו 1+1` shows "₪39.95". `כנפיים עוף 9.90 לקג בקניה מעל 99 ש"ח` shows "₪9.90".
+**Expected Behavior:** Any price that needs a minimum quantity, a second unit or a spend threshold carries the condition next to the price.
+**Acceptance Criteria (AC):**
+- A weighed multi-buy shows "בקניית 2 ק״ג".
+- A "1+1" or `DiscountRate`-only promotion with `MinQty` above 1 shows the required quantity.
+- A description containing "מעל N ש״ח" or "בקניה מעל N" shows "בקנייה מעל ₪N".
+- A conditional row cannot be the highlighted first row unless every row in the table is conditional.
+
+---
+
+**Issue Key / ID:** BUG-03 (carried over)
+**Title:** Raw feed condition tags and duplicated names are printed under each item
+**Type:** Parser Refactor
+**Priority:** P1 - High
+**Context & Current Behavior:** Still as in November: `חזה עוף טרי מותג 13 מוג 3` / `חזה עוף מבצע 13 ע.מלאי`, `כרעיים עוף קפוא ס.בודדים`, `… ת.קצר`. The note repeats the name unless it is identical (`בשר טחון בקר טרי` / `טחון בקר טרי`); the plain-text part repeats it always.
+**Expected Behavior:** Tags are removed from names and notes and returned as structured conditions. A note is shown only when it adds information.
+**Acceptance Criteria (AC):**
+- A function maps `מוג N`, `ע.מלאי`, `ת.קצר`, `ס.בודדים` to condition values and strips them from the text.
+- None of those tokens appears in the HTML or text output of the audit fixture.
+- A note whose words are all contained in the item name is not printed, in both parts.
+- Unknown abbreviations are logged once per run.
+
+---
+
+**Issue Key / ID:** BUG-23
+**Title:** "עצמות בקר למרק" is filtered out; turkey schnitzel rule is unreachable
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `_is_meat_product("עצמות בקר למרק קפוא")` is False (the soup exclusion wins), though bones were added in #64. `שניצל הודו טרי` is False although the turkey-breast rule lists "שניצל".
+**Expected Behavior:** Bones named "למרק" are kept. The schnitzel rule is either reachable for fresh, uncoated schnitzel or removed.
+**Acceptance Criteria (AC):**
+- `עצמות בקר למרק`, `עצמות למרק קפוא` and `עצמות מח למרק` pass the filter and land in "עצמות בקר / מח עצם".
+- `מרק עוף`, `אבקת מרק בטעם בקר` are still excluded.
+- A decision on fresh schnitzel is recorded in `classifier_cases.json` with cases for both species.
+
+---
+
+**Issue Key / ID:** BUG-09 (carried over)
+**Title:** Text is cut mid-word with no ellipsis
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** Hard slices: item name 60, promo note 60, "מה כלול" 80 ("…לפי זמינו"), creatine name 70 ("…Unflavored, 1 "), flight details 90, site promo 300 ("…משקפי").
+**Expected Behavior:** Text is shortened at a word boundary with "…", and a pack weight or size at the end of a name is kept.
+**Acceptance Criteria (AC):**
+- One helper does all shortening; no `[:N]` slices on display text remain in `email_sender.py`.
+- Output never ends inside a word.
+- The creatine name keeps its "(454 g)" or "1 ק"ג" suffix.
+
+---
+
+**Issue Key / ID:** BUG-26
+**Title:** End dates have no year and no sanity bound
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** `end_date_display[:5]` prints "עד 31/12" for a promotion ending 2031-12-31.
+**Expected Behavior:** An end date more than 60 days away is not shown. A deal ending today or tomorrow is marked.
+**Acceptance Criteria (AC):**
+- End date over 60 days ahead: no date in the row.
+- End date today: "מסתיים היום". Tomorrow: "מסתיים מחר".
+
+---
+
+**Issue Key / ID:** BUG-27
+**Title:** Multi-buy total is printed with the feed's raw decimals
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** `bundle_price` is interpolated as received: "מבצע 3 ב-₪60.0000". Per-kg prices are quantized to two places.
+**Expected Behavior:** Whole amounts show no decimals, others two.
+**Acceptance Criteria (AC):**
+- 60.0000 → "₪60"; 89.9 → "₪89.90".
+- The same formatter is used for `deal_text` in the text part.
+
+---
+
+**Issue Key / ID:** BUG-29
+**Title:** Failure messages show exception names and developer instructions
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** From the real run of 2026-12-20: "אושר עד (שגיאה: ProxyError), דור אלון (שגיאה: ProxyError) …" for ten chains, and "הדפדפן החלופי לא זמין: Chromium לא מותקן (יש להריץ: playwright install chromium)".
+**Expected Behavior:** The email gives a short Hebrew reason and groups chains that share it. Technical detail goes to the log.
+**Acceptance Criteria (AC):**
+- No exception class name or shell command appears in the email.
+- Chains with the same reason are grouped: "10 רשתות: שגיאת רשת".
+- When every chain fails for one reason, the section shows one line.
+
+---
+
+**Issue Key / ID:** BUG-14 (carried over, narrowed)
+**Title:** "No meat deals today" is styled as an error and the chain is listed twice
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** "רשתות ללא מבצעים: סטופ מרקט (אין היום מבצעי בשר)" is red `#991b1b`, the same colour as "רשתות שנכשלו", and the chain is also in the "רשתות" line.
+**Expected Behavior:** Failed chains are red. Chains with no deals are grey and listed once.
+**Acceptance Criteria (AC):**
+- "רשתות ללא מבצעים" uses the muted colour.
+- A chain appears in exactly one of: scanned with deals, no deals, failed.
+
+---
+
+**Issue Key / ID:** BUG-30
+**Title:** English promo text is reordered inside RTL blocks
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** The site-promo condition `<div>` inherits RTL. "30% OFF EVERYTHING" renders as "OFF EVERYTHING 30%".
+**Expected Behavior:** Each condition line takes its direction from its own first strong character.
+**Acceptance Criteria (AC):**
+- The condition element has `dir="auto"`.
+- "30% OFF EVERYTHING" and "EXTRA 11% על כל האתר" both read correctly in a 375 px render.
+- The plain-text part wraps LTR runs in direction marks.
+
+---
+
+**Issue Key / ID:** BUG-31
+**Title:** Conditional and expired site promos are shown, and headlined, as site-wide discounts
+**Type:** Parser Refactor
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `NEWMYP` ("on first order") renders like a general code. `SINGLES20` carries "בתוקף עד 11.11" in its own text. The MyProtein condition includes the next banner ("Premium quality, best price App Exclusive"). The subject always says "עד N%", here "עד 30% הנחה ב-MyProtein" for a flat 30%.
+**Expected Behavior:** Offers limited to first orders, the app or a past date are labelled or dropped, and do not reach the subject.
+**Acceptance Criteria (AC):**
+- An offer whose text contains "first order", "הזמנה ראשונה", "app", "באפליקציה" gets a condition label and is excluded from the subject.
+- An offer whose text states an end date before today is dropped.
+- A condition never contains text from a segment that has neither the code nor the percentage.
+- The subject says "עד" only when the source text does.
+
+---
+
+**Issue Key / ID:** BUG-32
+**Title:** Vacation deals in different currencies share one table
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `_rank` sorts non-USD deals last and `_deal_badges` skips them. `רודוס` at ₪2,980 per couple is row 13 of 13 under twelve `$` rows, shown as "₪596 ללילה".
+**Expected Behavior:** Deals are comparable in one currency, or clearly separated.
+**Acceptance Criteria (AC):**
+- Either prices are converted with a configured rate and the original is shown in small print, or non-USD deals sit under their own sub-heading.
+- No table mixes two currency symbols in one price column.
+
+---
+
+**Issue Key / ID:** BUG-33
+**Title:** Vacation badges are awarded in groups too small for them to mean anything
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** Asia with two deals: one row gets "החבילה הכי זולה · הכי משתלם · הכי קצר". "הכי קצר" goes to the first of several 3-night deals.
+**Expected Behavior:** Badges appear only where they separate deals.
+**Acceptance Criteria (AC):**
+- No badges in a group of fewer than four deals.
+- "הכי קצר" and "הכי ארוך" are not awarded on a tie.
+- A row carries at most two badges.
+
+---
+
+**Issue Key / ID:** BUG-16 (carried over)
+**Title:** Plain-text part repeats the full dump
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** 614 lines and 38.7 KB in the fixture; 1,520 lines at full scale. Prices sit in RTL lines with no direction marks.
+**Expected Behavior:** The text part is a summary: the highlights and one line per section.
+**Acceptance Criteria (AC):**
+- The text part is under 80 lines with the audit fixture.
+- Prices are wrapped in LRM marks.
+
+---
+
+**Issue Key / ID:** BUG-17 (carried over)
+**Title:** No dark-mode declaration
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** Light colours are hard-coded and there is no `color-scheme` meta, so clients may invert parts of the email.
+**Expected Behavior:** The email declares the schemes it supports.
+**Acceptance Criteria (AC):**
+- `<meta name="color-scheme" content="light">` and the matching CSS property are present.
+- The email is checked in Gmail and Apple Mail dark mode; headers and buttons stay readable.
+
+---
+
+**Issue Key / ID:** UX-01 (carried over)
+**Title:** Add a "היום שווה לדעת" highlights block at the top
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** The email opens with site promos and reaches the first meat price at 2,235 px on a phone. Nothing marks what is new or exceptional.
+**Expected Behavior:** At most five one-line highlights across all sections, each with item, place, unit price and reason.
+**Acceptance Criteria (AC):**
+- The block is the first content under the header and has 1 to 5 lines.
+- Each line names its reason: "חדש היום", "הכי זול ב-30 יום", "מסתיים מחר", "ירד מ-₪X".
+- No highlight is conditional (see BUG-25) or from a failed section.
+- With nothing to highlight, the block reads "אין חדש היום" and the sections follow collapsed.
+
+---
+
+**Issue Key / ID:** UX-10
+**Title:** Meat tables: deals only, with one regular-price benchmark line
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** Of 95 meat rows in the fixture, a large share are "מחיר רגיל" rows (for example "טחון בקר": 1 deal, 4 regular prices). The section is titled "מבצעי בשר".
+**Expected Behavior:** Tables list deals. The cheapest regular price is one grey line under the table, shown only when it beats the best deal or is within 10% of it.
+**Acceptance Criteria (AC):**
+- Table rows are deals only, at most `PW_TOP_PER_CATEGORY`.
+- Benchmark line format: "הזול ביותר לא במבצע: ₪61.90 לק״ג, רמי לוי הרצליה".
+- Meat row count for the audit fixture drops below 60.
+
+---
+
+**Issue Key / ID:** UX-11
+**Title:** Group meat cuts into five blocks and drop the category index
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** 19 tables in the fixture (58 at full scale), all with the same weight, preceded by a paragraph listing every category name. Fresh and frozen versions of a cut are separate, distant tables.
+**Expected Behavior:** Five blocks (עוף, הודו, בקר, כבש ואחרים, קפואים) with cut sub-headings inside.
+**Acceptance Criteria (AC):**
+- Each block has one heading; cuts inside it use a lighter sub-heading.
+- The "קטגוריות: …" paragraph is removed.
+- Decorative icons are limited to one per block.
+
+---
+
+**Issue Key / ID:** UX-03 (carried over)
+**Title:** Show promotion conditions as badges
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** Depends on BUG-03 and BUG-25. Conditions are raw text today.
+**Expected Behavior:** A fixed badge vocabulary, as in the table in section 3.
+**Acceptance Criteria (AC):**
+- Each condition from BUG-03 and BUG-25 renders as a badge beside the price.
+- Badges use one style and at most two appear per row; further ones collapse to "+N".
+- The text part prints the same labels in brackets.
+
+---
+
+**Issue Key / ID:** UX-04 (carried over)
+**Title:** Collapse sections that did not change; mark what is new
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** Sims 4 prints all 21 discounted packs every day (about 985 px on a phone) under "כל המבצעים הנוכחיים". Creatine prints its card and top 5 beside "ללא שינוי מאז הסריקה הקודמת". Meat deals are never compared with `supermarkets-state.json`, which is written every day.
+**Expected Behavior:** Unchanged sections are one line. New items are marked.
+**Acceptance Criteria (AC):**
+- Sims with no new, ended or changed discount: "21 חבילות במבצע, ללא שינוי" and a store link.
+- Creatine with no change: one line with product and price per 100 g.
+- A meat deal absent from yesterday's state carries "חדש".
+- Sims rows drop the "The Sims 4" prefix, and the section notes that prices are in US dollars.
+
+---
+
+**Issue Key / ID:** UX-05 (carried over)
+**Title:** Shorter subject, preheader text and a date in the header
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** The fixture subject is 135 characters: "דוח יומי: עד 30% הנחה ב-MyProtein · 21 חבילות סימס 4 במבצע · מבצעי בשר ב-5 רשתות (הרצליה, רמת השרון) · חבילות לזוג מ-$530 · טיסות מ-$49". A phone shows about 40. The header has no date and there is no preheader.
+**Expected Behavior:** The subject carries the top highlight; the preheader carries the next two.
+**Acceptance Criteria (AC):**
+- Subject is at most 60 characters and starts with the first highlight from UX-01.
+- A hidden preheader of 80–110 characters follows `<body>`.
+- The header shows the date as "יום ראשון, 20/12".
+- A failed section still appears in the subject.
+
+---
+
+**Issue Key / ID:** UX-06 (carried over)
+**Title:** Summary strip, and method notes moved to a footer
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** Five unrelated topics run in a fixed order with the two longest last. The meat and vacation summary cards each carry a block of scope, ranking and price-definition notes before the first deal. The badge legend repeats in both vacation cards.
+**Expected Behavior:** One status chip per section under the header; sections ordered by what changed; notes at the end.
+**Acceptance Criteria (AC):**
+- A strip under the header has one chip per section with a count or status.
+- Sections with changes come first; failed sections come last.
+- Each section's summary card is at most two lines; ranking rules, windows and price definitions are in one footer block.
+- The badge legend appears once.
+
+---
+
+## 5. Status of the 2026-11-12 backlog
+
+| ID | Topic | Status on `a158dfd` |
+|---|---|---|
+| BUG-01 | Bundle total shown as unit price | Fixed. "2 ב110" on ₪149.90 → ₪55.00, −63%. Residual: BUG-25 |
+| BUG-02 | Gmail clipping | Reduced, not closed. Carried over |
+| BUG-03 | Raw condition tags | Open. Carried over |
+| BUG-04 | No unit, mixed units | Fixed (per-kg ranking, pack size shown). Residual: BUG-18 |
+| BUG-05 | "1+1" and rate-only promos | Fixed (₪39.95, −50%). Residual: BUG-25 |
+| BUG-06 | Payment-method and legal credits | Fixed (`תו זהב` row dropped) |
+| BUG-07 | Feed field scale and location | Promotion-level fields are read. Rate scale still to verify (Q11) |
+| BUG-08 | Substring misfiling | Fixed for all November cases |
+| BUG-09 | Mid-word cuts | Open. Carried over |
+| BUG-10 | Price and percent formatting | Fixed. Residual: BUG-27 |
+| BUG-11 | Page source in site promos | No fragments in the captured pages. Residual: BUG-31 |
+| BUG-12 | "Up to N%" as flat | Fixed in the parser. Subject wording: BUG-31 |
+| BUG-13 | Meat table on phones | Fixed (three columns, fits 375 px). Vacations: BUG-28 |
+| BUG-14 | Failed chains invisible | Fixed. Residual styling carried over |
+| BUG-15 | Inconsistent failure states | Mostly fixed. Residual: BUG-29 |
+| BUG-16 | Plain-text part | Open. Carried over |
+| BUG-17 | Dark mode | Open. Carried over |
+| UX-01 | Highlights block | Open. Carried over |
+| UX-02 | Meat by cut | Done (tables per cut). Follow-ups: UX-10, UX-11 |
+| UX-03 | Condition badges | Open. Carried over |
+| UX-04 | Collapse unchanged sections | Open. Carried over |
+| UX-05 | Subject, preheader, date | Open. Carried over |
+| UX-06 | Summary strip | Open. Carried over |
+| UX-07 | End date and branch | Done. Follow-up: BUG-26 |
+| UX-08 | "הכי משתלם" on merit | Done for meat (badge removed). Vacations: BUG-33 |
+| UX-09 | Per-row category line and icons | Done. Icons: UX-11 |
