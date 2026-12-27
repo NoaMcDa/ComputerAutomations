@@ -8,6 +8,15 @@ lists what happened to that backlog.
 Per the constraint, nothing here touches the sending schedule, frequency or
 dispatch timing.
 
+> **Re-check, 2026-12-27:** no code change; `main` is still at `a158dfd` and
+> its 1,319 `price-watcher` tests pass. Four findings added, Q35 to Q38, with
+> tickets BUG-39 to BUG-42. Q38 was in an earlier audit branch and had been
+> left out of this file. All four are confirmed with invented inputs; how often
+> real data triggers Q35 and Q36 is to verify. UX-04 is corrected: the saved
+> meat state holds only the rows shown, so it cannot tell which deals are new.
+> Reproduced again today: Q1, Q2, Q3, Q30 and Q32 (first case). Other findings,
+> including size and phone layout, were not re-run.
+>
 > **Re-check, 2026-12-26:** no code change; `main` is still at `a158dfd`.
 > Three new findings, Q32 to Q34, with tickets BUG-36, BUG-37 and BUG-38. All
 > three are confirmed in the parser with invented feed rows; how often real
@@ -112,6 +121,10 @@ explained in the email, and deal rows carry an end date and branch names.
 | Q32 | When two promotions on one item share the same text, only the first in the file is used, even if it is unusable or dearer. The (item, text) pair is marked as seen before the price is checked. | `אנטריקוט בקר טרי` 149.90 with two "מבצע בקר" promotions. First one priced 0, second 99.90: shown as "מחיר רגיל" at ₪149.90. First 129.90, second 99.90: shown at ₪129.90. With the order swapped, both show ₪99.90. | Confirmed in the parser. Frequency in real feeds: to verify |
 | Q33 | A deal merged across branches shows one branch's regular price and discount for all of them. | The same item at ₪99.90 in two branches, regular price 149.90 in one and 109.90 in the other: one row for both, "−33%". The discount in the second branch is 9%. | Confirmed in the parser. Frequency in real feeds: to verify |
 | Q34 | A structured quantity limit is ignored. `MaxQty` is not read anywhere in the code. | `<MaxQty>1</MaxQty>` on the ₪99.90 deal: no limit is stored on the row, so none can be shown. | Confirmed in the parser. Field name and use per chain: to verify |
+| Q35 | A pack weight in the promotion text is read as a multi-buy quantity, and the deal is dropped. Same check as Q2, different trigger. | `כנפיים עוף קפוא 5 ק"ג`, 120 → 100, text "כנפיים עוף קפוא 5 ק"ג ב 100": read as 5 for ₪100 (₪20 each), so the row shows "₪24.00 לק״ג · מחיר רגיל" instead of ₪20.00. Same for `מארז 2 ק"ג ב-49.90`. With the text "מבצע כנפיים" the 2 kg deal is kept. | Confirmed in the parser. Frequency in real feeds: to verify |
+| Q36 | The creatine top 5 mixes currencies and prints them all as ₪. `pick_cheapest` keeps the main currency; the list does not, and it uses the winner's symbol. | A $6.90 item among ₪ items: the card says "הזול ביותר: ₪21.50", and row 1 below it says "₪6.90". | Confirmed with invented products. Whether iHerb returns mixed currencies: to verify |
+| Q37 | The subject counts chains that have no meat deal. It uses `chains_scanned`, which includes chains listed under "רשתות ללא מבצעים". | Three chains scanned, one with a deal: "מבצעי בשר ב-3 רשתות". | Confirmed |
+| Q38 | Packages are sorted by price per person, but the first price column is per night. | Rows read $200, $155, $128, $220 per night (totals $600, $620, $640, $660) under "מהזול ליקר". | Confirmed |
 
 ### 2.2 Parsing artifacts
 
@@ -218,8 +231,8 @@ do today" to the reader.** Recommendations, in order of value:
 
 ## 4. Backlog
 
-Suggested order: BUG-18, BUG-19, BUG-20, BUG-02, BUG-28, BUG-34, BUG-35, BUG-36, then BUG-21, BUG-22,
-UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
+Suggested order: BUG-18, BUG-19, BUG-20, BUG-02, BUG-28, BUG-34, BUG-35, BUG-36,
+BUG-39, then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
 marks a ticket carried over.
 
 ---
@@ -402,6 +415,58 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 - The field name and its "no limit" values are checked in one real PromoFull file per scanned chain before the fix.
 - A limit of 3 shows "מוגבל ל-3"; missing, zero or "no limit" values show nothing.
 - When the field and the text state the same limit, one badge is shown.
+
+---
+
+**Issue Key / ID:** BUG-39
+**Title:** A pack weight in the promotion text is read as a multi-buy, and the deal is dropped
+**Type:** Parser Refactor
+**Priority:** P1 - High
+**Context & Current Behavior:** `_DESC_DEAL_RE` reads "5 ק"ג ב 100" as five units for ₪100. For the packaged item `כנפיים עוף קפוא 5 ק"ג` (120 → 100) that states ₪20 per unit against the feed's ₪100, so `_extract_meat_promos` drops the deal and the item is listed as "₪24.00 לק״ג · מחיר רגיל". `מארז 2 ק"ג ב-49.90` on a 2 kg pack fails the same way. BUG-19 covers limit words only and would not fix this.
+**Expected Behavior:** For a packaged item, a quantity in kg that equals the pack weight is the pack, not a number of units.
+**Acceptance Criteria (AC):**
+- The 5 kg example shows a deal at ₪20.00 per kg, regular ₪24.00.
+- `מארז 2 ק"ג ב-49.90` on a 2 kg pack at 69.90 shows a deal at ₪24.95 per kg.
+- A weighed item with "2 ק"ג ב 100" is still read as ₪50 per kg.
+- A contradiction that is not explained by the pack weight is still dropped, as `test_only_consistent_meat_promos_are_kept` requires.
+
+---
+
+**Issue Key / ID:** BUG-40
+**Title:** Creatine top 5 prints prices in other currencies as shekels
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `scan_and_report` sorts all powders by the bare number, and `_creatine_section_html` and `_creatine_section_text` print every row with the cheapest product's symbol. A $6.90 item appears as "₪6.90" in row 1, under a card that says the cheapest is ₪21.50.
+**Expected Behavior:** The list holds only products in the currency of the card, so row 1 is always the product on the card.
+**Acceptance Criteria (AC):**
+- With three ILS products and one USD product, the USD one is not listed.
+- Row 1 and the card show the same product and price.
+- The HTML and text parts follow the same rule.
+
+---
+
+**Issue Key / ID:** BUG-41
+**Title:** The subject counts chains that have no meat deal
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** `build_daily_payload` uses `len(sm.chains_scanned)`, which includes chains with only regular prices. With one chain on sale out of three scanned, the subject says "מבצעי בשר ב-3 רשתות".
+**Expected Behavior:** The number in the subject is the number of chains with a deal in the email.
+**Acceptance Criteria (AC):**
+- Three chains scanned, one with a deal shown: the subject says "מבצעי בשר ברשת אחת".
+- With no deals, the subject has no meat phrase.
+
+---
+
+**Issue Key / ID:** BUG-42
+**Title:** Packages are sorted by a price that is not the first price shown
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `_rank` sorts by price per person, and the first price column is "מחיר ללילה". Four couples' packages read $200, $155, $128, $220 per night, so the table looks unsorted under "מהזול ליקר".
+**Expected Behavior:** The sort key is the most prominent price, and the caption names it.
+**Acceptance Criteria (AC):**
+- Either rows are sorted by price per night, or "מחיר החבילה" comes first and is the larger figure.
+- The caption states the choice, for example "ממוין לפי מחיר החבילה".
+- A test with 3, 4 and 5 night packages checks the order of the prominent price.
 
 ---
 
@@ -627,12 +692,13 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Title:** Collapse sections that did not change; mark what is new
 **Type:** UX Enhancement
 **Priority:** P1 - High
-**Context & Current Behavior:** Sims 4 prints all 21 discounted packs every day (about 985 px on a phone) under "כל המבצעים הנוכחיים". Creatine prints its card and top 5 beside "ללא שינוי מאז הסריקה הקודמת". Meat deals are never compared with `supermarkets-state.json`, which is written every day.
+**Context & Current Behavior:** Sims 4 prints all 21 discounted packs every day (about 985 px on a phone) under "כל המבצעים הנוכחיים". Creatine prints its card and top 5 beside "ללא שינוי מאז הסריקה הקודמת". Meat deals are never compared with `supermarkets-state.json`, which is written every day. That file cannot be used as it is: `persist` saves only the rows shown (5 of 8 deals in a test), so a deal that moves up into the top 5 would look new.
 **Expected Behavior:** Unchanged sections are one line. New items are marked.
 **Acceptance Criteria (AC):**
 - Sims with no new, ended or changed discount: "21 חבילות במבצע, ללא שינוי" and a store link.
 - Creatine with no change: one line with product and price per 100 g.
 - A meat deal absent from yesterday's state carries "חדש".
+- The state saves every deal found, not only those shown; a deal that was sixth yesterday and is fifth today is not marked "חדש".
 - Sims rows drop the "The Sims 4" prefix, and the section notes that prices are in US dollars.
 
 ---
