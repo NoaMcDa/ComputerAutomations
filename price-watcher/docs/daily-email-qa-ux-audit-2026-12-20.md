@@ -8,6 +8,13 @@ lists what happened to that backlog.
 Per the constraint, nothing here touches the sending schedule, frequency or
 dispatch timing.
 
+> **Re-check, 2026-12-28:** no code change; `main` is still at `a158dfd` and
+> its 1,319 tests pass. This run audited the two open branches that change this
+> email: `feat/butchers` (#65, 1,329 tests pass) and `feat/vanilla` (#66, 1,323
+> pass). Eight findings, Q39 to Q46 in section 2.8, with tickets BUG-43 to
+> BUG-49 and UX-12. They should be fixed before those branches merge. The
+> findings on `main` were not re-run today.
+>
 > **Re-check, 2026-12-27:** no code change; `main` is still at `a158dfd` and
 > its 1,319 `price-watcher` tests pass. Four findings added, Q35 to Q38, with
 > tickets BUG-39 to BUG-42. Q38 was in an earlier audit branch and had been
@@ -65,7 +72,9 @@ dispatch timing.
 - Measurements: Chromium, 800 px and 375 px viewports. Not checked in Gmail,
   Outlook or Apple Mail.
 - Not audited: the optional Facebook Marketplace section (off by default), and
-  the unmerged branches `feat/butchers` and `feat/vanilla`.
+  the separate London flights email on `feat/london-email`.
+- `feat/butchers` and `feat/vanilla` are covered in 2.8 only, with invented
+  inputs. They were not rendered on a phone or run against the real shops.
 
 ## 1. Executive summary
 
@@ -188,6 +197,27 @@ Subject: `דוח יומי: סריקה נכשלה: קריאטין, סימס 4, ב
 | #50 | Meat scan area and top 5 per category |
 | #65 | Online butchers in the meat tables (open PR) |
 
+### 2.8 Open branches that change this email (2026-12-28)
+
+| # | Branch | Finding | Evidence | Status |
+|---|---|---|---|---|
+| Q39 | butchers | A packaged item from האחים אהרון can be priced as if it were 1 kg. `scan_aharon` looks for "/ ק"ג" anywhere on the product page, including related products, and that overrides the weight in the name. | `טחון בקר טרי 500 גרם`, on sale at ₪50, on a page that also lists `אנטריקוט ₪180 / ק"ג`: ₪50.00 per kg. Correct: ₪100.00. | Confirmed in the parser. Whether real pages list such prices: to verify |
+| Q40 | butchers | Delivery prices do not mention the minimum order or the delivery fee. | מיטמן rows show "משלוח עד הבית" only. The code's own comment records a ₪400 minimum and a ₪50 fee for Herzliya (14/11). | Confirmed |
+| Q41 | vanilla | A change of currency is reported as a price drop. The saved state holds the number without its currency. | Saved at 22 (₪), now $6: "ירד מ-$22", and the subject says "ירידת מחיר בוניל ב-iHerb ($6)". | Confirmed. Whether iHerb switches currency: to verify |
+| Q42 | vanilla | When one of the two searches fails, the section looks complete. | Extract search returns nothing, paste search works: status "ok", extract missing, "אין שינוי מחיר מאתמול". | Confirmed |
+| Q43 | vanilla | If the vanilla scan crashes, the section disappears without a word. | With no vanilla report the subject is "דוח יומי: אין חדש היום" and the header line still lists "וניל". | Confirmed |
+| Q44 | vanilla | The subject quotes the cheapest dropped item, not the biggest drop, and has no minimum change. | One item 20.10 → 20, another 100 → 50: the subject says "(₪20)". | Confirmed |
+| Q45 | vanilla | The filter lets supplements and sweeteners through as vanilla extract. | `ashwagandha-root-extract-vanilla-60-chewables` and `monk-fruit-extract-vanilla-50-ml` both classify as "תמצית וניל". | Confirmed with invented slugs. Presence in real results: to verify |
+| Q46 | vanilla | The vanilla list has no row limit and is printed in full on days with no change. | 40 products give 40 rows and 19,263 bytes, about a fifth of Gmail's ~102 KB. | Confirmed. Real product count: to verify |
+
+`feat/butchers` also adds multi-kg deals such as `4 ק''ג ב50 ש''ח`, shown as
+"₪12.50 לק״ג" with the condition only as raw text. BUG-25 covers this, and its
+tests should include a butcher row.
+
+#66 targets the default branch, which has no application code, so GitHub shows
+90 commits and 151 changed files. The vanilla change itself is one commit and
+5 files against `main`.
+
 ## 3. UX and content curation critique
 
 **The email still answers "what did the scan find" and leaves "what should I
@@ -232,7 +262,7 @@ do today" to the reader.** Recommendations, in order of value:
 ## 4. Backlog
 
 Suggested order: BUG-18, BUG-19, BUG-20, BUG-02, BUG-28, BUG-34, BUG-35, BUG-36,
-BUG-39, then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
+BUG-39, then BUG-43 and BUG-44 (before #65 merges), then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
 marks a ticket carried over.
 
 ---
@@ -467,6 +497,110 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 - Either rows are sorted by price per night, or "מחיר החבילה" comes first and is the larger figure.
 - The caption states the choice, for example "ממוין לפי מחיר החבילה".
 - A test with 3, 4 and 5 night packages checks the order of the prominent price.
+
+---
+
+**Issue Key / ID:** BUG-43
+**Title:** A packaged butcher item can be ranked as if it weighed 1 kg (`feat/butchers`)
+**Type:** Parser Refactor
+**Priority:** P1 - High
+**Context & Current Behavior:** `scan_aharon` searches the whole product page for `_PER_KG_PAGE_RE`. `טחון בקר טרי 500 גרם` at ₪50, on a page whose related products show `אנטריקוט ₪180 / ק"ג`, is listed at ₪50.00 per kg instead of ₪100.00.
+**Expected Behavior:** The unit is read from the product's own price block, and never overrides a pack weight that contradicts it.
+**Acceptance Criteria (AC):**
+- The example shows ₪100.00 per kg.
+- An item whose own price block says "/ ק"ג" is still priced per kg.
+- With no unit in the price block and no weight in the name, the item has no per-kg price and is not ranked.
+- The test uses one saved real product page that has related products.
+
+---
+
+**Issue Key / ID:** BUG-44
+**Title:** Delivery prices hide the minimum order and the delivery fee (`feat/butchers`)
+**Type:** UX Enhancement
+**Priority:** P1 - High
+**Context & Current Behavior:** Butcher rows show only "משלוח עד הבית". For מיטמן the code comment records a ₪400 minimum and a ₪50 fee in Herzliya (14/11), and neither reaches the reader.
+**Expected Behavior:** The cost of getting a delivery price is visible where the price is.
+**Acceptance Criteria (AC):**
+- Each butcher shown has one line with its minimum order and fee, for example "מיטמן: מינימום ₪400, משלוח ₪50".
+- מיטמן's values are read from the shop's `all_cities` data for the scanned city, not hard-coded.
+- When the values are unknown, the line says "תנאי משלוח: לבדוק באתר".
+- The line appears in both the HTML and text parts.
+
+---
+
+**Issue Key / ID:** BUG-45
+**Title:** A currency change is reported as a vanilla price drop (`feat/vanilla`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `persist` saves only the number. A product saved at 22 in shekels and now $6 shows "ירד מ-$22", and the subject announces a drop.
+**Expected Behavior:** Prices are compared only within one currency.
+**Acceptance Criteria (AC):**
+- The state stores the currency with each price.
+- A product whose currency changed has no "ירד" or "עלה" label and does not reach the subject.
+- A state file in the old format loads without an error.
+
+---
+
+**Issue Key / ID:** BUG-46
+**Title:** A half-failed vanilla scan looks complete (`feat/vanilla`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `scan_and_report` reports a failure only when both searches return nothing. With the extract search failing, the section shows paste only and says "אין שינוי מחיר מאתמול".
+**Expected Behavior:** The reader can tell which half is missing.
+**Acceptance Criteria (AC):**
+- With one search failing, the section shows the other half and one line such as "חיפוש תמצית וניל נכשל".
+- "אין שינוי מחיר" is not printed when a search failed.
+- A partial failure is marked in the subject the way other failures are.
+
+---
+
+**Issue Key / ID:** BUG-47
+**Title:** A crash in the vanilla scan is silent (`feat/vanilla`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** On an exception `report.vanilla` stays `None`. The section is left out, the subject says "אין חדש היום", and the header line still lists "וניל".
+**Expected Behavior:** A crash is shown like any other failed scan.
+**Acceptance Criteria (AC):**
+- When `vanilla.scan_and_report` raises, the email has the vanilla heading with a failure box.
+- The subject includes "סריקה נכשלה: וניל".
+
+---
+
+**Issue Key / ID:** BUG-48
+**Title:** The vanilla subject line quotes the wrong item (`feat/vanilla`)
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** `headline` picks the lowest price among dropped items. With drops of 20.10 → 20 and 100 → 50, the subject quotes ₪20.
+**Expected Behavior:** The subject quotes the largest percentage drop, and ignores trivial ones.
+**Acceptance Criteria (AC):**
+- The example quotes the item that fell from ₪100 to ₪50.
+- A drop under 3% does not reach the subject.
+
+---
+
+**Issue Key / ID:** BUG-49
+**Title:** Supplements pass the vanilla filter (`feat/vanilla`)
+**Type:** Parser Refactor
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `_WANTED_RE` accepts any slug with "vanilla" and "extract" in any order. `ashwagandha-root-extract-vanilla-60-chewables` and `monk-fruit-extract-vanilla-50-ml` are listed as "תמצית וניל".
+**Expected Behavior:** Only vanilla extract, flavoring and bean paste are listed.
+**Acceptance Criteria (AC):**
+- Both examples are rejected.
+- `pure-vanilla-extract`, `vanilla-bean-paste` and `vanilla-flavoring` slugs still pass, as in `test_classify_keeps_extract_and_paste_only`.
+- The filter is run over one saved real search page, and rejected and accepted names are reviewed.
+
+---
+
+**Issue Key / ID:** UX-12
+**Title:** Limit the vanilla section (`feat/vanilla`)
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** Every product found is printed, every day. Forty products take 40 rows and 19,263 bytes, which also worsens BUG-02.
+**Expected Behavior:** A short list, and one line when nothing changed.
+**Acceptance Criteria (AC):**
+- At most five extracts and three pastes, cheapest per 100 first, with "עוד N" when more were found.
+- With no price change, the section is one line per kind: the cheapest product and its price per 100.
+- A product whose price dropped is listed even when it is outside the limit.
 
 ---
 
