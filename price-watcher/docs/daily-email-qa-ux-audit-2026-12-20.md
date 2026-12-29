@@ -8,6 +8,19 @@ lists what happened to that backlog.
 Per the constraint, nothing here touches the sending schedule, frequency or
 dispatch timing.
 
+> **Re-check, 2026-12-29:** no code change; `main` is still at `a158dfd` and
+> its 1,319 tests pass. The earlier audit runs were saved on separate branches,
+> and this file had lost some of their findings. They were checked again today
+> and merged here as Q47 to Q61 (section 2.9), with 14 tickets: BUG-50 to
+> BUG-60 and UX-13 to UX-15. BUG-22, BUG-48 and BUG-49 gained criteria. The London-only email
+> (`feat/london-email`) is now covered. The render script those runs used is
+> back in `docs/audit-fixture`.
+> Two corrections. BUG-18 goes from P0 to P1: a comment in `supermarkets.py`
+> records that weighed items were per kg in real files from five chains, so
+> the 10x error is possible in the code but not known to happen. The 9 px
+> overflow left unexplained in Q20 comes from the creatine card (BUG-53).
+> Reproduced again today: Q1, Q2, Q3. Other findings were not re-run.
+>
 > **Re-check, 2026-12-28:** no code change; `main` is still at `a158dfd` and
 > its 1,319 tests pass. This run audited the two open branches that change this
 > email: `feat/butchers` (#65, 1,329 tests pass) and `feat/vanilla` (#66, 1,323
@@ -71,8 +84,9 @@ dispatch timing.
   the rendered page) or **To verify** (needs a real feed or a real mail client).
 - Measurements: Chromium, 800 px and 375 px viewports. Not checked in Gmail,
   Outlook or Apple Mail.
-- Not audited: the optional Facebook Marketplace section (off by default), and
-  the separate London flights email on `feat/london-email`.
+- Not audited: the optional Facebook Marketplace section (off by default).
+- `feat/london-email` is covered in 2.9 with invented data; its live Google
+  Flights search was not run.
 - `feat/butchers` and `feat/vanilla` are covered in 2.8 only, with invented
   inputs. They were not rendered on a phone or run against the real shops.
 
@@ -85,7 +99,7 @@ The November blockers on pricing are fixed: multi-buy deals are priced per
 unit, everything is ranked per kg, cheese and payment-method "discounts" are
 gone. What remains:
 
-1. **A price ten times too low can top a table.** A weighed item whose
+1. **A price ten times too low could top a table** (not seen in real files). A weighed item whose
    `ItemPrice` is per 100 g is labelled and ranked as a per-kg price. Goose liver at ₪44.90 per
    100 g is shown as "₪44.90 לק״ג" (BUG-18).
 2. **Real deals are dropped and shown as "מחיר רגיל".** A quantity limit such
@@ -218,6 +232,28 @@ tests should include a butcher row.
 90 commits and 151 changed files. The vanilla change itself is one commit and
 5 files against `main`.
 
+### 2.9 Findings recovered from earlier audit branches (2026-12-29)
+
+Checked again today with invented inputs, except where the status says otherwise.
+
+| # | Where | Finding | Evidence | Status |
+|---|---|---|---|---|
+| Q47 | main | "Buy N or more at X" is divided by N. | `בקניית 2 קג ומעלה שוקיים 19.90`, `DiscountedPrice` 19.90, `MinQty` 2, regular 25.90: shown as ₪9.95, −62%. Correct: ₪19.90, −23%. | Confirmed in the parser. Whether feeds publish it this way: to verify |
+| Q48 | main | A "1+1" deal with no price fields is listed at its regular price. | `אסאדו 1+1`, `MinQty` 2 only: "₪79.90 · מחיר רגיל". | Confirmed in the parser. Frequency: to verify |
+| Q49 | main | A members-only deal with club id 0 is shown as open to everyone. | `כבד עוף ב 14.90 לחברי מועדון`: shown at ₪14.90, no mark. | Confirmed in the parser. Meaning of id 0 per chain: to verify |
+| Q50 | main | The creatine card is wider than a phone. | With the vacation tables hidden the page is 385 px at both 360 and 375 px; hiding the creatine block brings it to the screen width. | Confirmed |
+| Q51 | main | Small text and small links. | At 360 px, 791 of 1,676 text elements are under 12 px (smallest 10 px) and 83 of 85 links are under 44 px high. | Confirmed |
+| Q52 | main | Number and wording slips: flight prices have no thousands separator, counts of one are plural, and the vacation total is not the number shown. | "$1184 לאדם" beside "$2,670"; "1 מבצעים"; "126 דילים" above 52 rows. | Confirmed |
+| Q53 | main | Every meat row repeats its full branch list, even when the deal runs in all branches. | Four lines per row at phone width on 38 rows. | Confirmed on 2026-12-19, not re-run |
+| Q54 | butchers | Butchers are counted as supermarket chains, and מיט פוינט is listed in red as having no deals on every successful run. | `scan_meatpoint` never sets a sale price, so `scan_and_report` always files it under `chains_empty`. | Confirmed in code |
+| Q55 | vanilla | A price per fluid ounce is read as the product price and marked as a sale. | `₪45.30 (₪22.65/fl oz)` → ₪22.65, "on sale". Same with `אונקיית נוזל`. | Confirmed in the parser. Whether iHerb shows this unit: to verify |
+| Q56 | vanilla | Vanilla paste priced per ml loses its unit price and sorts last. | A 118 ml paste at ₪118 per 100 ml gets no "ל-100" line. | Confirmed |
+| Q57 | london | The cheapest direct flight has no dates, and repeats the line above when it is the cheapest overall. | "הטיסה הישירה הזולה ביותר: $198, Wizz Air · ישירה · לוטון · בלי טרולי." | Confirmed |
+| Q58 | london | A site that failed is also named as checked. | "אין כרגע דילים… טרווליסט" and "לא נבדקו היום: טרווליסט" in one email. | Confirmed |
+| Q59 | london | Site deals print currency codes and are sorted by the bare number. | "USD 689" for 689.50; ILS 1290 is listed after it, although it is cheaper. | Confirmed |
+| Q60 | london | Date spans are wrong outside the default settings. | 29/4 to 2/5 → "29-2.4"; one date → "1-1.5"; 4 nights only → "5-5 ימים". | Confirmed |
+| Q61 | london | On a phone the trip table is mostly wrapped detail, and flight times are missing. | At 360 px most of the 12 rows are 136 px tall. A 16-hour two-stop flight looks like a 5.5-hour direct one. | Confirmed |
+
 ## 3. UX and content curation critique
 
 **The email still answers "what did the scan find" and leaves "what should I
@@ -261,8 +297,8 @@ do today" to the reader.** Recommendations, in order of value:
 
 ## 4. Backlog
 
-Suggested order: BUG-18, BUG-19, BUG-20, BUG-02, BUG-28, BUG-34, BUG-35, BUG-36,
-BUG-39, then BUG-43 and BUG-44 (before #65 merges), then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
+Suggested order: BUG-19, BUG-02, BUG-20, BUG-50, BUG-18, BUG-28, BUG-34, BUG-35, BUG-36,
+BUG-39, then BUG-43 and BUG-44 (before #65 merges), BUG-56 (before #66 merges), then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
 marks a ticket carried over.
 
 ---
@@ -270,7 +306,7 @@ marks a ticket carried over.
 **Issue Key / ID:** BUG-18
 **Title:** Weighed items priced per 100 g are shown and ranked as per-kg prices
 **Type:** Bug Fix
-**Priority:** P0 - Blocker
+**Priority:** P1 - High
 **Context & Current Behavior:** `_unit_kg` returns `None` for a weighed item whose `UnitOfMeasure` is not 1 kg, but `MeatPromo.kg_per_unit` falls back to `Decimal(1)` whenever `is_weighted` is true. `כבד אווז טרי במשקל` (49.90 → 44.90 per 100 g) renders "₪44.90 לק״ג, −10%" and ranks first.
 The same fallback happens to be correct when `ItemPrice` is per kg and only `UnitOfMeasurePrice` is per 100 g, so `UnitOfMeasure` alone cannot decide.
 **Expected Behavior:** The basis of `ItemPrice` is worked out by comparing it with `UnitOfMeasurePrice`. A per-100 g price is converted to per kg, a per-kg price is left alone, and an undecidable one is counted as "בלי מחיר לק״ג".
@@ -361,6 +397,7 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Expected Behavior:** Every table shown contains at least its best deal, and a chain appears once per item.
 **Acceptance Criteria (AC):**
 - A table never renders with zero deal rows.
+- Two promotions on one item in one branch give one row at the lower price. Today `פילה מדומה בקר טרי מס 6` at ₪72.90 and, through a 10% department promotion, ₪77.31 fills two rows.
 - Rows of one chain and one item merge into one row with a price range ("₪39.95–40.95") and the branch list.
 - The header states the split, for example "3 מבצעים · 2 במחיר רגיל".
 
@@ -575,6 +612,7 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Acceptance Criteria (AC):**
 - The example quotes the item that fell from ₪100 to ₪50.
 - A drop under 3% does not reach the subject.
+- A move under 3% has no "ירד" or "עלה" label either: 39.30 → 39.60 is marked as a rise today. The stored price is not updated by it, so slow drift still adds up.
 
 ---
 
@@ -586,6 +624,7 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Expected Behavior:** Only vanilla extract, flavoring and bean paste are listed.
 **Acceptance Criteria (AC):**
 - Both examples are rejected.
+- Exclusions match whole slug words. `lorann-oils-pure-vanilla-extract`, `madagascar-pure-vanilla-extract-steam-distilled` and `olive-nation-vanilla-bean-paste-boil-proof` are kept; today "oil" and "tea" inside other words reject all three.
 - `pure-vanilla-extract`, `vanilla-bean-paste` and `vanilla-flavoring` slugs still pass, as in `test_classify_keeps_extract_and_paste_only`.
 - The filter is run over one saved real search page, and rejected and accepted names are reviewed.
 
@@ -865,6 +904,184 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 
 ---
 
+---
+
+**Issue Key / ID:** BUG-50
+**Title:** "Buy N or more at X" is divided by N, showing about half the real price
+**Type:** Parser Refactor
+**Priority:** P1 - High
+**Context & Current Behavior:** `_per_unit_promo_price` always divides `DiscountedPrice` by `MinQty`. `בקניית 2 קג ומעלה שוקיים 19.90` (19.90, `MinQty` 2, regular 25.90) shows ₪9.95, −62%.
+**Expected Behavior:** When the text states a unit price equal to `DiscountedPrice`, that price is used as is and the quantity is shown as a condition.
+**Acceptance Criteria (AC):**
+- The example shows ₪19.90, −23%, with "בקניית 2 ק״ג ומעלה".
+- `2 קג ב 40` with `DiscountedPrice` 40 and `MinQty` 2 still shows ₪20.00.
+- Real PromoFull files are searched for this wording, and the count is recorded in the ticket.
+
+---
+
+**Issue Key / ID:** BUG-51
+**Title:** "1+1" deals without price fields are listed at the regular price
+**Type:** Parser Refactor
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `אסאדו 1+1` on ₪79.90 with only `MinQty` 2 shows "₪79.90 · מחיר רגיל". The deal is lost with no log line.
+**Expected Behavior:** "N+M" in the text is read as a multi-buy: regular × N / (N+M).
+**Acceptance Criteria (AC):**
+- The example shows ₪39.95, −50%, with a "1+1" badge.
+- "2+1" on ₪30.00 shows ₪20.00, −33%.
+- A meat promotion dropped for having no usable price is logged.
+
+---
+
+**Issue Key / ID:** BUG-52
+**Title:** Members-only deals with club id 0 look open to everyone
+**Type:** Parser Refactor
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `כבד עוף ב 14.90 לחברי מועדון` with `ClubID` 0 shows ₪14.90 with no mark.
+**Expected Behavior:** A price that needs a club membership says so.
+**Acceptance Criteria (AC):**
+- Text containing "לחברי מועדון" gives a "מועדון" badge, and the row cannot be the highlighted first row.
+- The meaning of club id 0 is checked in one real file per chain.
+
+---
+
+**Issue Key / ID:** BUG-53
+**Title:** Creatine card overflows a phone screen
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** With the vacation tables hidden the page is still 385 px wide at 360 and 375 px. The creatine block is the cause. BUG-28 alone will not remove the sideways scroll.
+**Expected Behavior:** The card fits a 360 px screen.
+**Acceptance Criteria (AC):**
+- With the vacation tables hidden, `scrollWidth` is 360 at 360 px.
+- Product names wrap; prices stay on one line.
+
+---
+
+**Issue Key / ID:** BUG-54
+**Title:** Number and wording slips in counts and flight prices
+**Type:** Bug Fix
+**Priority:** P3 - Low
+**Context & Current Behavior:** "$1184 לאדם" beside "$2,670"; "1 מבצעים"; "126 דילים" above 52 rows.
+**Expected Behavior:** One money format, correct singulars, and a headline count that matches the rows.
+**Acceptance Criteria (AC):**
+- 1184 shows "$1,184" in the HTML, the text part and the subject.
+- A count of one reads "מבצע אחד" or "מוצר אחד".
+- The vacation card says "52 דילים מוצגים מתוך 126".
+
+---
+
+**Issue Key / ID:** UX-13
+**Title:** Raise small text and link sizes
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** At 360 px, 791 of 1,676 text elements are under 12 px (smallest 10 px), and 83 of 85 links are under 44 px high. The vacation deal button is 22 px high.
+**Expected Behavior:** Text is readable and links can be tapped without zooming.
+**Acceptance Criteria (AC):**
+- No text is under 12 px; prices and item names are at least 14 px.
+- Deal buttons are at least 44 px high at 360 px.
+- The email stays within the BUG-02 size limit.
+
+---
+
+**Issue Key / ID:** UX-14
+**Title:** Name branches only when the deal is not chain-wide
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** Every meat row prints its branch list, four lines at phone width, even when the deal is in every scanned branch (measured 2026-12-19).
+**Expected Behavior:** The branch list appears only when it limits where the shopper can go.
+**Acceptance Criteria (AC):**
+- A deal in every scanned branch of the chain shows "כל הסניפים שנסרקו".
+- Otherwise at most two branches, then "ועוד N".
+
+---
+
+**Issue Key / ID:** BUG-55
+**Title:** Butchers are counted as chains, and מיט פוינט is reported in red daily (`feat/butchers`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `scan_meatpoint` never sets a sale price, so the shop is always in "רשתות ללא מבצעים", and the butchers are included in the chain count of the subject.
+**Expected Behavior:** Supermarkets and butchers are counted apart, and a source without sale prices is not reported as a problem.
+**Acceptance Criteria (AC):**
+- The summary shows two counts, for example "7 רשתות · 3 קצביות במשלוח"; the subject counts supermarkets only.
+- מיט פוינט is not in the "ללא מבצעים" line after a successful scan.
+- A butcher whose scan fails is still in the failure line.
+
+---
+
+**Issue Key / ID:** BUG-56
+**Title:** Price per fluid ounce is read as the product price (`feat/vanilla`)
+**Type:** Parser Refactor
+**Priority:** P1 - High
+**Context & Current Behavior:** `_PER_UNIT_RE` in `creatine.py` does not know `fl oz`. `₪45.30 (₪22.65/fl oz)` becomes ₪22.65 with a sale badge.
+**Expected Behavior:** An amount inside the per-unit brackets is never the product price.
+**Acceptance Criteria (AC):**
+- The example gives ₪45.30, not on sale, ₪76.59 per 100 ml. Same for `אונקיית נוזל`.
+- A bracketed unit the parser does not know is ignored.
+- The existing creatine tests pass.
+
+---
+
+**Issue Key / ID:** BUG-57
+**Title:** Vanilla paste priced per ml has no unit price (`feat/vanilla`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `to_items` accepts only per-100 g for paste. A 118 ml paste loses its ₪118 per 100 ml and sorts last.
+**Expected Behavior:** A paste keeps whichever unit price iHerb gives, labelled with its unit.
+**Acceptance Criteria (AC):**
+- The example shows "₪118 ל-100 מ"ל".
+- Pastes are ranked within one unit, and the label matches the figure.
+
+---
+
+**Issue Key / ID:** BUG-58
+**Title:** Cheapest direct flight line has no dates and can repeat the line above (`feat/london-email`)
+**Type:** Bug Fix
+**Priority:** P1 - High
+**Context & Current Behavior:** `build_payload` keeps the dates of the cheapest flight only. The direct line gives a price, airline and airport, and the reader must search 12 rows for the date.
+**Expected Behavior:** The direct line has its dates, and is left out when the cheapest flight is itself direct.
+**Acceptance Criteria (AC):**
+- Direct flight on another date: the line includes "שבת 1.5 עד רביעי 5.5".
+- Cheapest overall is direct: one line only.
+- The text part matches.
+
+---
+
+**Issue Key / ID:** BUG-59
+**Title:** A failed site is named as checked (`feat/london-email`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** The "אין כרגע דילים" sentence is a fixed list of eight sites. With טרווליסט failed, the email says both that it had no deals and that it was not checked.
+**Expected Behavior:** The sentence names only sites that answered.
+**Acceptance Criteria (AC):**
+- A failed site appears only in "לא נבדקו היום".
+- With all sites failed, the email does not claim there are no deals.
+- Names come from `vacations._SOURCES`.
+
+---
+
+**Issue Key / ID:** BUG-60
+**Title:** Money and date formats in the London email (`feat/london-email`)
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** "USD 689" for 689.50, "ILS 1290" sorted after it by bare number. Spans read "29-2.4", "1-1.5" and "5-5 ימים" outside the default settings.
+**Expected Behavior:** The same money format as the flights above, and correct spans.
+**Acceptance Criteria (AC):**
+- 689.50 USD shows "$690"; 1290 ILS shows "₪1,290".
+- Deals are sorted within one currency.
+- 29/4 to 2/5 shows "29.4-2.5"; one date shows "1.5"; four nights only shows "5 ימים".
+
+---
+
+**Issue Key / ID:** UX-15
+**Title:** Replace the London trip table with a price grid and show flight times (`feat/london-email`)
+**Type:** UX Enhancement
+**Priority:** P2 - Medium
+**Context & Current Behavior:** Five columns on a phone make most rows 136 px tall, one word per line. Departure time and duration are collected but never shown.
+**Expected Behavior:** One row per departure date, one column per trip length, with flight details written once for the three cheapest.
+**Acceptance Criteria (AC):**
+- At 360 px the price section is at most 500 px tall with the audit fixture.
+- Details show 24-hour departure time and total duration.
+- Every combination still links to its search.
+
 ## 5. Status of the 2026-11-12 backlog
 
 | ID | Topic | Status on `a158dfd` |
@@ -873,7 +1090,7 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 | BUG-02 | Gmail clipping | Reduced, not closed. Carried over |
 | BUG-03 | Raw condition tags | Open. Carried over |
 | BUG-04 | No unit, mixed units | Fixed (per-kg ranking, pack size shown). Residual: BUG-18 |
-| BUG-05 | "1+1" and rate-only promos | Fixed (₪39.95, −50%). Residual: BUG-25 |
+| BUG-05 | "1+1" and rate-only promos | Fixed when a rate is given (₪39.95, −50%). Residual: BUG-25, BUG-51 |
 | BUG-06 | Payment-method and legal credits | Fixed (`תו זהב` row dropped) |
 | BUG-07 | Feed field scale and location | Promotion-level fields are read. Rate scale still to verify (Q11) |
 | BUG-08 | Substring misfiling | Fixed for all November cases |
