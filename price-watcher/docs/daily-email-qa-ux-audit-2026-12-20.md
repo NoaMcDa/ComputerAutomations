@@ -8,6 +8,15 @@ lists what happened to that backlog.
 Per the constraint, nothing here touches the sending schedule, frequency or
 dispatch timing.
 
+> **Re-check, 2027-01-01:** no code change; `main` is still at `a158dfd` and
+> its 1,319 tests pass. This run checked the turn of the year. Three findings
+> added, Q62 to Q64 (section 2.10), with tickets BUG-61 and BUG-62; BUG-20 and
+> BUG-26 gained criteria. All three are confirmed with invented inputs.
+> Feed-file selection across the year boundary works.
+> Reproduced again today: Q1, Q2, Q3, Q20 (484 px wide on a 375 px screen) and
+> Q23 (111,702 bytes, over Gmail's ~102 KB), the last two with the larger
+> fixture in `docs/audit-fixture`. Other findings were not re-run.
+>
 > **Re-check, 2026-12-29:** no code change; `main` is still at `a158dfd` and
 > its 1,319 tests pass. The earlier audit runs were saved on separate branches,
 > and this file had lost some of their findings. They were checked again today
@@ -254,6 +263,14 @@ Checked again today with invented inputs, except where the status says otherwise
 | Q60 | london | Date spans are wrong outside the default settings. | 29/4 to 2/5 → "29-2.4"; one date → "1-1.5"; 4 nights only → "5-5 ימים". | Confirmed |
 | Q61 | london | On a phone the trip table is mostly wrapped detail, and flight times are missing. | At 360 px most of the 12 rows are 136 px tall. A 16-hour two-stop flight looks like a 5.5-hour direct one. | Confirmed |
 
+### 2.10 Dates and feed age (2027-01-01)
+
+| # | Finding | Evidence | Status |
+|---|---|---|---|
+| Q62 | After New Year, an expired deal looks like one that runs all year. | On 1 January, a deal that ended 2026-12-31 and one ending 2027-12-31 both show "עד 31/12". | Confirmed in the parser. Frequency in real feeds: to verify |
+| Q63 | An end date that is not in `YYYY-MM-DD` form is cut to a fragment, and compared as text when branches are merged. | `2026/12/31` shows "עד 2026/"; `20261231` shows "עד 20261". By text order, `02/01/2027` counts as earlier than `31/12/2026`. | Confirmed (merge order: confirmed in code). Whether a scanned chain uses such a format: to verify |
+| Q64 | A promotions file up to 7 days old is used with no warning, and can be paired with today's price file. | On 1 January, `PromoFull…-20261225` and `PriceFull…-20270101` are both selected for one store. Neither the HTML nor the text part mentions file dates. | Confirmed in the file selection. How often chains lag: to verify |
+
 ## 3. UX and content curation critique
 
 **The email still answers "what did the scan find" and leaves "what should I
@@ -298,7 +315,7 @@ do today" to the reader.** Recommendations, in order of value:
 ## 4. Backlog
 
 Suggested order: BUG-19, BUG-02, BUG-20, BUG-50, BUG-18, BUG-28, BUG-34, BUG-35, BUG-36,
-BUG-39, then BUG-43 and BUG-44 (before #65 merges), BUG-56 (before #66 merges), then BUG-21, BUG-22, UX-01, UX-10, then the rest. IDs continue the November numbering; a reused ID
+BUG-39, then BUG-43 and BUG-44 (before #65 merges), BUG-56 (before #66 merges), then BUG-21, BUG-22, UX-01, UX-10, BUG-62, then the rest. IDs continue the November numbering; a reused ID
 marks a ticket carried over.
 
 ---
@@ -341,7 +358,8 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Context & Current Behavior:** `_extract_meat_promos` reads the end date for display only and never reads `PromotionStartDate`. On 20/12 the fixture email showed rows marked "עד 18/12" and "עד 19/12", and a promotion starting 27/12.
 **Expected Behavior:** Only promotions valid on the scan date are listed.
 **Acceptance Criteria (AC):**
-- A promotion whose end date is before today is not rendered.
+- A promotion whose end date is before today is not rendered. On 1 January 2027, one that ended 2026-12-31 is dropped.
+- The check runs before branches are merged, so an expired branch is not listed and does not set the row's end date.
 - A promotion whose start date is after today is not rendered.
 - A promotion with no dates, or unparsable dates, is kept.
 - The number of rows removed for each reason is logged.
@@ -691,6 +709,7 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 **Expected Behavior:** An end date more than 60 days away is not shown. A deal ending today or tomorrow is marked.
 **Acceptance Criteria (AC):**
 - End date over 60 days ahead: no date in the row.
+- On 1 January 2027, an end date of 2027-12-31 is not shown as "עד 31/12".
 - End date today: "מסתיים היום". Tomorrow: "מסתיים מחר".
 
 ---
@@ -1081,6 +1100,33 @@ The same fallback happens to be correct when `ItemPrice` is per kg and only `Uni
 - At 360 px the price section is at most 500 px tall with the audit fixture.
 - Details show 24-hour departure time and total duration.
 - Every combination still links to its search.
+
+---
+
+**Issue Key / ID:** BUG-61
+**Title:** End dates in other formats are cut to fragments and compared as text
+**Type:** Parser Refactor
+**Priority:** P3 - Low
+**Context & Current Behavior:** `end_date_display` parses only `YYYY-MM-DD`; anything else is returned raw and cut to five characters. `2026/12/31` shows "עד 2026/" and `20261231` shows "עד 20261". `_finalize_report` compares end dates as strings, so `02/01/2027` counts as earlier than `31/12/2026`.
+**Expected Behavior:** Dates are parsed once, when the feed is read, and handled as dates from then on.
+**Acceptance Criteria (AC):**
+- `2026-12-31`, `31/12/2026`, `2026/12/31` and `20261231`, with or without a time, all give the same date.
+- An unreadable date shows no date in the email and is logged.
+- A deal ending 31/12/2026 in one branch and 02/01/2027 in another keeps 31/12/2026 as the earlier date.
+
+---
+
+**Issue Key / ID:** BUG-62
+**Title:** Week-old promotion files are presented as today's deals
+**Type:** Bug Fix
+**Priority:** P2 - Medium
+**Context & Current Behavior:** `_latest_by_store` accepts any file up to `_MAX_FEED_AGE_DAYS` (7) old, and picks price and promotion files separately. On 1 January a 25 December `PromoFull` is paired with a 1 January `PriceFull`, and the email does not say so.
+**Expected Behavior:** The reader can tell when a chain's prices are not from today.
+**Acceptance Criteria (AC):**
+- When a chain's price or promotion file is more than one day old, the meat section shows one line, for example "שופרסל: מחירים מ-25/12".
+- Price and promotion files more than one day apart are logged with both dates.
+- With files from today or yesterday, nothing is added.
+- The line appears in both the HTML and text parts.
 
 ## 5. Status of the 2026-11-12 backlog
 
