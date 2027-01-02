@@ -8,6 +8,13 @@ lists what happened to that backlog.
 Per the constraint, nothing here touches the sending schedule, frequency or
 dispatch timing.
 
+> **Re-check, 2027-01-02:** no code change; `main` is still at `a158dfd` and
+> its 1,319 tests pass. No new findings and no ticket changes. No email was
+> attached to this run either. Reproduced again today with one-item feeds
+> through `_scan_chain`: BUG-18, BUG-19, BUG-20, BUG-34, BUG-35, BUG-36, BUG-39
+> and BUG-50. The larger fixture still gives 111,702 bytes (BUG-02) and a page
+> 482 px wide on a 360 px screen (BUG-28). Other findings were not re-run.
+>
 > **Re-check, 2027-01-01:** no code change; `main` is still at `a158dfd` and
 > its 1,319 tests pass. This run checked the turn of the year. Three findings
 > added, Q62 to Q64 (section 2.10), with tickets BUG-61 and BUG-62; BUG-20 and
